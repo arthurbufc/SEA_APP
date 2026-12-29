@@ -2,7 +2,7 @@ function telaLogin() {
   $('nav').hidden = true;
   app.innerHTML = `<h1>Entrar</h1><form><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required>
   <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required>
-  <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a oficina.</p>`;
+  <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a SEA Soluções Engenharia.</p>`;
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value });
@@ -41,7 +41,7 @@ async function telaCliente() {
       ${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br><b>${brl(o.valor_orcamento)}</b>${o.numero_nota_fiscal ? '<br>NF: ' + esc(o.numero_nota_fiscal) : ''}</summary>
       <p>${o.data_entregue ? '<b>' + garantia(o) + '</b><br>' : ''}Valor aprovado: ${aprovado(o)}<br>Nota fiscal: ${esc(o.numero_nota_fiscal) || 'ainda não emitida'}</p>
       <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento" loading="lazy">`).join('')}</div>
-      <ol class="cano">${DATAS.slice(0, o.data_entregue ? 9 : 8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></details>`).join('')
+      <ol class="cano">${linhaDoTempo(o).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></details>`).join('')
       || '<p>Nenhum equipamento encontrado.</p>';
   };
   desenhar();

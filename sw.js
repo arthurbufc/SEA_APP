@@ -1,6 +1,6 @@
 // Rede primeiro (recebe atualizações); sem internet, usa o cache.
-const CACHE = 'os-oficina-v3';
-const ARQUIVOS = ['./','index.html','styles.css','config.js','db.js','auth.js','app.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const CACHE = 'sea-v4';
+const ARQUIVOS = ['./','index.html','styles.css','config.js','db.js','auth.js','app.js','manifest.webmanifest','logo.png','icon-192.png','icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

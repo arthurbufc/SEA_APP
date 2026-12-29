@@ -1,4 +1,4 @@
-:root{--fundo:#eef2f5;--cartao:#fff;--tinta:#0a1620;--azul:#08385f;--amarelo:#ffc400;--linha:#8797a5}
+:root{--fundo:#eef2f5;--cartao:#fff;--tinta:#0a1620;--azul:#00347a;--amarelo:#ffc400;--linha:#8797a5}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--tinta);font:17px/1.45 "Barlow",system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
 [hidden]{display:none!important}
@@ -46,3 +46,5 @@ dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:bloc
 .resumo summary{padding:12px 0;cursor:pointer}
 .resumo summary:after{content:"Ver detalhes";display:block;margin-top:6px;color:var(--azul);font-weight:700;text-decoration:underline}
 .resumo[open] summary:after{content:"Fechar"}
+
+.logo{display:block;height:52px;width:auto;max-width:100%}

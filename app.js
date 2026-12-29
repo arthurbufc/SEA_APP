@@ -23,15 +23,17 @@ const marca = o => sinal(o) ? `<span class="status ${sinal(o).startsWith('Dentro
 // [campo, rótulo, etapa que a data indica]
 const DATAS = [
   ['data_recebimento','Recebimento',0],
-  ['data_entrada_desmontagem_orcamento','Entrada na desmontagem/orçamento',1],
+  ['data_entrada_desmontagem_orcamento','Desmontagem/orçamento',1],
   ['data_orcamento_pronto','Orçamento pronto',2],
   ['data_orcamento_aprovado','Orçamento aprovado',3],
-  ['data_entrada_conserto','Entrada no conserto',3],
+  ['data_entrada_conserto','Equipamento em conserto',3],
   ['data_conserto_pronto','Conserto pronto',3],
-  ['data_entrada_teste','Entrada no teste',4],
-  ['data_pronta_retirada_entrega','Pronta para retirada/entrega',5],
+  ['data_entrada_teste','Equipamento em teste',4],
+  ['data_pronta_retirada_entrega','Pronto para retirada/entrega',5],
   ['data_entregue','Entregue (opcional)',6]
 ];
+// Linha do tempo: sem os marcos intermediários; a entrega só aparece quando registrada
+const linhaDoTempo = o => DATAS.filter(([c]) => !['data_orcamento_pronto','data_conserto_pronto'].includes(c) && (c !== 'data_entregue' || o[c]));
 // Datas preenchidas ao avançar PARA cada etapa
 const AO_AVANCAR = [[],['data_entrada_desmontagem_orcamento'],['data_orcamento_pronto'],
   ['data_orcamento_aprovado','data_entrada_conserto'],['data_conserto_pronto','data_entrada_teste'],
@@ -186,7 +188,7 @@ async function detalhe(id) {
   <a class="btn" href="#/editar/${encodeURIComponent(id)}">Editar</a>${os.data_entregue ? `<a class="btn primario" href="#/retorno/${encodeURIComponent(id)}">Registrar retorno em garantia</a>` : ''}</div>
   <h2>Histórico de retornos</h2>${retornos(os).map(r => `<p><a href="#/os/${encodeURIComponent(r.id)}">${esc(r.codigo)}</a>, ${dataBR(r.data_recebimento)}, ${ETAPAS[etapa(r)]} ${marca(r)}</p>`).join('') || '<p>Nenhum retorno.</p>'}
   <h2>Fotos</h2><div class="galeria">${os.fotos.filter(fotoOk).map((f,i) => `<figure><img src="${esc(f)}" alt="Foto ${i+1}"><figcaption>${i?'Foto '+(i+1):'Chegada'}</figcaption></figure>`).join('') || '<p>Sem foto. Toque em Editar para adicionar.</p>'}</div>
-  <h2>Linha do tempo</h2><ol class="cano">${DATAS.map(([c,r]) => `<li class="${os[c]?'ok':''}"><b>${r}</b><br>${dataBR(os[c])}</li>`).join('')}</ol>
+  <h2>Linha do tempo</h2><ol class="cano">${linhaDoTempo(os).map(([c,r]) => `<li class="${os[c]?'ok':''}"><b>${r}</b><br>${dataBR(os[c])}</li>`).join('')}</ol>
   <button class="perigo" id="excluir">Excluir OS</button><dialog><img alt="Foto ampliada"></dialog>`;
   const d = app.querySelector('dialog');
   app.querySelectorAll('.galeria img').forEach(i => i.onclick = () => { d.firstChild.src = i.src; d.showModal(); });
