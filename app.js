@@ -63,13 +63,16 @@ async function painel() {
   const lista = (await DB.listar()).sort((a,b) => b.data_recebimento.localeCompare(a.data_recebimento));
   TODAS = lista;
   const emGarantia = o => sinal(o).startsWith('Dentro');
+  // Orçamento pronto, esperando a resposta do cliente (filtro 9)
+  const aguardando = o => etapa(o) === 1 && !!o.data_orcamento_pronto;
+  const noFiltro = (o, i) => i < 0 || (i === 8 ? emGarantia(o) : i === 9 ? aguardando(o) : i === 6 ? etapa(o) === 6 : status(o) === i);
   app.innerHTML = `<input id="busca" type="search" placeholder="Buscar cliente, OS, equipamento, condomínio ou NF" value="${esc(busca)}">
-  <div class="contadores">${[-1,0,1,2,3,4,5,6,7,8].map(i => `<button data-f="${i}" class="${i===4?'teste':''}" aria-pressed="${i===filtro}">${i<0?'Todas':i===8?'Retornos em garantia':ETAPAS[i]}<b>${lista.filter(o => i<0 || (i===8 ? emGarantia(o) : status(o)===i)).length}</b></button>`).join('')}</div>
+  <div class="contadores">${[-1,0,1,9,2,3,4,5,6,8].map(i => `<button data-f="${i}" class="${i===4?'teste':''}" aria-pressed="${i===filtro}">${i<0?'Todas':i===8?'Retornos em garantia':i===9?'Aguardando aprovação':ETAPAS[i]}<b>${lista.filter(o => noFiltro(o, i)).length}</b></button>`).join('')}</div>
   <div class="lista" id="lista"></div>
   <h2>Backup</h2><div class="acoes"><button id="json">Exportar JSON</button><button id="csv">Exportar CSV</button><label class="btn" style="margin:0">Importar JSON<input id="imp" type="file" accept=".json,application/json" hidden></label></div>`;
   const desenhar = () => {
     const q = busca.toLowerCase();
-    const vistas = lista.filter(o => (filtro<0 || (filtro===8 ? emGarantia(o) : status(o)===filtro)) && `${o.codigo} ${o.cliente} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''} ${o.numero_nota_fiscal}`.toLowerCase().includes(q));
+    const vistas = lista.filter(o => noFiltro(o, filtro) && `${o.codigo} ${o.cliente} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''} ${o.numero_nota_fiscal}`.toLowerCase().includes(q));
     $('#lista').innerHTML = vistas.map(o => `<a class="os ${etapa(o)===4?'teste':''}" href="#/os/${encodeURIComponent(o.id)}">
       ${fotoOk(o.fotos[0]) ? `<img src="${esc(o.fotos[0])}" alt="">` : '<span class="sem"></span>'}
       <div><b>${esc(o.codigo)}</b> ${selo(o)}<br><b>${esc(o.cliente)}</b><br>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br>${brl(o.valor_orcamento)} ${marca(o)}</div></a>`).join('')
@@ -183,7 +186,7 @@ async function detalhe(id) {
   <p>Orçamento: <b>${brl(os.valor_orcamento)}</b><br>Valor aprovado: <b>${aprovado(os)}</b><br>Nota fiscal: <b>${esc(os.numero_nota_fiscal) || 'não informada'}</b></p>
   <p><b>${garantia(os)}</b></p>${marca(os)}${pai ? `<p>OS de origem: <a href="#/os/${encodeURIComponent(pai.id)}">${esc(pai.codigo)}</a></p>` : ''}
   <p style="white-space:pre-wrap">${esc(os.observacoes)}</p>
-  <div class="acoes">${e<6 ? `<button class="amarelo" id="avancar">Avançar para: ${ETAPAS[e+1]}</button>` : ''}
+  <div class="acoes">${e===1 && !os.data_orcamento_pronto ? '<button class="primario" id="pronto">Marcar orçamento pronto</button>' : ''}${e<6 ? `<button class="amarelo" id="avancar">Avançar para: ${ETAPAS[e+1]}</button>` : ''}
   <a class="btn zap" target="_blank" rel="noopener" href="https://wa.me/${fone}?text=${encodeURIComponent(msg)}">Enviar no WhatsApp</a>
   <a class="btn" href="#/editar/${encodeURIComponent(id)}">Editar</a>${os.data_entregue ? `<a class="btn primario" href="#/retorno/${encodeURIComponent(id)}">Registrar retorno em garantia</a>` : ''}</div>
   <h2>Histórico de retornos</h2>${retornos(os).map(r => `<p><a href="#/os/${encodeURIComponent(r.id)}">${esc(r.codigo)}</a>, ${dataBR(r.data_recebimento)}, ${ETAPAS[etapa(r)]} ${marca(r)}</p>`).join('') || '<p>Nenhum retorno.</p>'}
@@ -193,6 +196,11 @@ async function detalhe(id) {
   const d = app.querySelector('dialog');
   app.querySelectorAll('.galeria img').forEach(i => i.onclick = () => { d.firstChild.src = i.src; d.showModal(); });
   d.onclick = () => d.close();
+  if ($('#pronto')) $('#pronto').onclick = async () => {
+    if (os.valor_orcamento === '') { avisar('Informe o valor do orçamento antes.'); location.hash = '#/editar/' + encodeURIComponent(id); return; }
+    os.data_orcamento_pronto = agora();
+    if (await salvar(os)) detalhe(id);
+  };
   if (e<6) $('#avancar').onclick = async () => {
     if (e === 1 && os.valor_orcamento === '') { avisar('Informe o valor do orçamento antes de avançar.'); location.hash = '#/editar/' + encodeURIComponent(id); return; }
     if (!confirm(`Mover para "${ETAPAS[e+1]}"?`)) return;
