@@ -61,16 +61,16 @@ async function painel() {
   const lista = (await DB.listar()).sort((a,b) => b.data_recebimento.localeCompare(a.data_recebimento));
   TODAS = lista;
   const emGarantia = o => sinal(o).startsWith('Dentro');
-  app.innerHTML = `<input id="busca" type="search" placeholder="Buscar cliente, OS, equipamento ou NF" value="${esc(busca)}">
+  app.innerHTML = `<input id="busca" type="search" placeholder="Buscar cliente, OS, equipamento, condomínio ou NF" value="${esc(busca)}">
   <div class="contadores">${[-1,0,1,2,3,4,5,6,7,8].map(i => `<button data-f="${i}" class="${i===4?'teste':''}" aria-pressed="${i===filtro}">${i<0?'Todas':i===8?'Retornos em garantia':ETAPAS[i]}<b>${lista.filter(o => i<0 || (i===8 ? emGarantia(o) : status(o)===i)).length}</b></button>`).join('')}</div>
   <div class="lista" id="lista"></div>
   <h2>Backup</h2><div class="acoes"><button id="json">Exportar JSON</button><button id="csv">Exportar CSV</button><label class="btn" style="margin:0">Importar JSON<input id="imp" type="file" accept=".json,application/json" hidden></label></div>`;
   const desenhar = () => {
     const q = busca.toLowerCase();
-    const vistas = lista.filter(o => (filtro<0 || (filtro===8 ? emGarantia(o) : status(o)===filtro)) && `${o.codigo} ${o.cliente} ${o.tipo} ${o.modelo} ${o.serie} ${o.numero_nota_fiscal}`.toLowerCase().includes(q));
+    const vistas = lista.filter(o => (filtro<0 || (filtro===8 ? emGarantia(o) : status(o)===filtro)) && `${o.codigo} ${o.cliente} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''} ${o.numero_nota_fiscal}`.toLowerCase().includes(q));
     $('#lista').innerHTML = vistas.map(o => `<a class="os ${etapa(o)===4?'teste':''}" href="#/os/${encodeURIComponent(o.id)}">
       ${fotoOk(o.fotos[0]) ? `<img src="${esc(o.fotos[0])}" alt="">` : '<span class="sem"></span>'}
-      <div><b>${esc(o.codigo)}</b> ${selo(o)}<br><b>${esc(o.cliente)}</b><br>${esc(o.tipo)} ${esc(o.modelo)}<br>${brl(o.valor_orcamento)} ${marca(o)}</div></a>`).join('')
+      <div><b>${esc(o.codigo)}</b> ${selo(o)}<br><b>${esc(o.cliente)}</b><br>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br>${brl(o.valor_orcamento)} ${marca(o)}</div></a>`).join('')
       || `<p>${lista.length ? 'Nenhuma OS com esse filtro.' : 'Nenhuma OS ainda. Toque em "+ Nova OS" para registrar o primeiro equipamento.'}</p>`;
   };
   desenhar();
@@ -78,7 +78,7 @@ async function painel() {
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = +b.dataset.f; painel(); });
   $('#json').onclick = () => baixar('os-bombas.json', JSON.stringify(lista), 'application/json');
   $('#csv').onclick = () => {
-    const campos = ['codigo','cliente','telefone','tipo','modelo','serie','observacoes','valor_orcamento','numero_nota_fiscal','os_origem_id', ...DATAS.map(d=>d[0])];
+    const campos = ['codigo','cliente','telefone','tipo','modelo','serie','local','observacoes','valor_orcamento','numero_nota_fiscal','os_origem_id', ...DATAS.map(d=>d[0])];
     const cel = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
     const linhas = [[...campos,'data_fim_garantia','retorno','status'].join(';'), ...lista.map(o => [...campos.map(c => cel(c==='valor_orcamento' ? String(o[c]).replace('.',',') : o[c])), cel(fimGarantia(o)?.toLocaleDateString('pt-BR')), cel(sinal(o)), cel(ETAPAS[status(o)])].join(';'))];
     baixar('os-bombas.csv', '\ufeff' + linhas.join('\r\n'), 'text/csv');
@@ -115,7 +115,7 @@ async function formulario(id, origemId) {
   const os = id ? await DB.obter(id) : { id: Date.now().toString(36) + Math.random().toString(36).slice(2,7),
     codigo: 'OS-' + String(n).padStart(4,'0'), data_recebimento: agora(), valor_orcamento: '', fotos: [], os_origem_id: '' };
   const origem = !id && lista.find(o => o.id === origemId);
-  if (origem) for (const c of ['cliente','cliente_id','telefone','tipo','modelo','serie']) os[c] = origem[c];
+  if (origem) for (const c of ['cliente','cliente_id','telefone','tipo','modelo','serie','local']) os[c] = origem[c];
   if (origem) os.os_origem_id = origem.id;
   if (!os) return location.hash = '#/';
   let fotos = [...os.fotos];
@@ -123,7 +123,7 @@ async function formulario(id, origemId) {
   app.innerHTML = `<h1>${id?'Editar':'Nova'} OS</h1><form>
   ${campo('codigo','Código da OS','required')}${campo('cliente','Nome do cliente','required')}
   ${campo('telefone','Telefone com DDD','type="tel" required')}${campo('tipo','Tipo de equipamento','required')}
-  ${campo('modelo','Marca/modelo','required')}${campo('serie','Número de série')}
+  ${campo('modelo','Marca/modelo','required')}${campo('serie','Número de série')}${campo('local','Condomínio')}
   <label for="cliente_id">Acesso do cliente</label><select id="cliente_id" name="cliente_id"><option value="">Sem acesso</option>${clientes.map(u => `<option value="${esc(u.id)}" ${u.id===os.cliente_id?'selected':''}>${esc(u.nome)} - ${esc(u.email)}</option>`).join('')}</select>
   <label for="os_origem_id">Retorno da OS anterior</label><select id="os_origem_id" name="os_origem_id"><option value="">Não é retorno</option>${lista.filter(o => o.id !== os.id && o.data_entregue).map(o => `<option value="${esc(o.id)}" ${o.id===os.os_origem_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select><p id="aviso-garantia" role="status"></p>
   <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="3">${esc(os.observacoes)}</textarea>
@@ -174,10 +174,10 @@ async function detalhe(id) {
   const e = etapa(os);
   let fone = String(os.telefone).replace(/\D/g,'');
   if (fone.length <= 11) fone = '55' + fone;
-  const msg = `Olá, ${os.cliente}!\nOS ${os.codigo} - ${os.tipo} ${os.modelo}\nSituação: ${ETAPAS[status(os)]}\n${os.data_orcamento_aprovado ? 'Valor aprovado' : 'Orçamento'}: ${brl(os.valor_orcamento)}\nRecebido em: ${dataBR(os.data_recebimento)}${os.numero_nota_fiscal ? '\nNF: ' + os.numero_nota_fiscal : ''}${os.data_entregue ? '\n' + garantia(os) : ''}`;
+  const msg = `Olá, ${os.cliente}!\nOS ${os.codigo} - ${os.tipo} ${os.modelo}${os.local ? '\nCondomínio: ' + os.local : ''}\nSituação: ${ETAPAS[status(os)]}\n${os.data_orcamento_aprovado ? 'Valor aprovado' : 'Orçamento'}: ${brl(os.valor_orcamento)}\nRecebido em: ${dataBR(os.data_recebimento)}${os.numero_nota_fiscal ? '\nNF: ' + os.numero_nota_fiscal : ''}${os.data_entregue ? '\n' + garantia(os) : ''}`;
   const pai = TODAS.find(o => o.id === os.os_origem_id);
   app.innerHTML = `<h1>${esc(os.codigo)}</h1>${selo(os)}
-  <p><b>${esc(os.cliente)}</b><br><a href="tel:${esc(os.telefone)}">${esc(os.telefone)}</a><br>${esc(os.tipo)} ${esc(os.modelo)}<br>Série: ${esc(os.serie) || 'não informada'}</p>
+  <p><b>${esc(os.cliente)}</b><br><a href="tel:${esc(os.telefone)}">${esc(os.telefone)}</a><br>${esc(os.tipo)} ${esc(os.modelo)}<br>Série: ${esc(os.serie) || 'não informada'}<br>Condomínio: ${esc(os.local) || 'não informado'}</p>
   <p>Orçamento: <b>${brl(os.valor_orcamento)}</b><br>Valor aprovado: <b>${aprovado(os)}</b><br>Nota fiscal: <b>${esc(os.numero_nota_fiscal) || 'não informada'}</b></p>
   <p><b>${garantia(os)}</b></p>${marca(os)}${pai ? `<p>OS de origem: <a href="#/os/${encodeURIComponent(pai.id)}">${esc(pai.codigo)}</a></p>` : ''}
   <p style="white-space:pre-wrap">${esc(os.observacoes)}</p>

@@ -6,7 +6,7 @@ function telaLogin() {
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value });
-   if (error) return avisar('Erro: ' + error.message);
+    if (error) return avisar('Não foi possível entrar. Confira e-mail, senha e conexão.');
     entrar();
   };
 }
@@ -25,7 +25,7 @@ $('#sair').onclick = async () => { await sb.auth.signOut(); perfil = null; locat
 async function telaCliente() {
   const lista = (await DB.listar()).filter(o => !o.data_entregue);
   app.innerHTML = `<h1>Meus equipamentos em andamento</h1>${lista.map(o => `<section class="os ${etapa(o)===4?'teste':''}"><div>
-  <b>${esc(o.codigo)}</b> <span class="status">${ETAPAS[etapa(o)]}</span><p>${esc(o.tipo)} ${esc(o.modelo)}<br>Orçamento: <b>${brl(o.valor_orcamento)}</b><br>Aprovado: ${aprovado(o)}</p>
+  <b>${esc(o.codigo)}</b> <span class="status">${ETAPAS[etapa(o)]}</span><p>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br>Orçamento: <b>${brl(o.valor_orcamento)}</b><br>Aprovado: ${aprovado(o)}</p>
   <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento">`).join('')}</div>
   <ol class="cano">${DATAS.slice(0,8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></div></section>`).join('') || '<p>Você não tem equipamentos em andamento.</p>'}`;
 }
