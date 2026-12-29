@@ -122,7 +122,7 @@ async function formulario(id, origemId) {
   const origem = !id && lista.find(o => o.id === origemId);
   if (origem) for (const c of ['cliente','cliente_id','telefone','tipo','modelo','serie','local']) os[c] = origem[c];
   if (origem) os.os_origem_id = origem.id;
-  if (!os) return location.hash = '#/';
+  if (!os) return location.hash = '#/equipamentos';
   let fotos = [...os.fotos];
   const campo = (c, r, extra='') => `<label for="${c}">${r}</label><input id="${c}" name="${c}" value="${esc(os[c])}" ${extra}>`;
   app.innerHTML = `<h1>${id?'Editar':'Nova'} OS</h1><form>
@@ -139,7 +139,7 @@ async function formulario(id, origemId) {
   <label class="btn">Escolher da galeria<input class="foto" type="file" accept="image/*" multiple hidden></label></div>
   <div class="galeria" id="previas"></div>
   <h2>Datas</h2>${DATAS.map(([c,r],i) => `<label for="${c}">${r}</label><div class="data"><input id="${c}" name="${c}" type="datetime-local" value="${esc(os[c])}" ${i?'':'required'}><button type="button" data-agora="${c}">Marcar agora</button></div>`).join('')}
-  <div class="acoes"><button class="primario">Salvar OS</button><a class="btn" href="${id?'#/os/'+encodeURIComponent(id):'#/'}">Cancelar</a></div></form>`;
+  <div class="acoes"><button class="primario">Salvar OS</button><a class="btn" href="${id?'#/os/'+encodeURIComponent(id):'#/equipamentos'}">Cancelar</a></div></form>`;
   const previas = () => {
     $('#previas').innerHTML = fotos.map((f,i) => `<figure><img src="${fotoOk(f)?esc(f):''}" alt="Foto ${i+1}"><button type="button" class="perigo" data-x="${i}">Remover</button></figure>`).join('');
     app.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { fotos.splice(+b.dataset.x,1); previas(); });
@@ -175,7 +175,7 @@ async function formulario(id, origemId) {
 async function detalhe(id) {
   TODAS = await DB.listar();
   const os = TODAS.find(o => o.id === id);
-  if (!os) return location.hash = '#/';
+  if (!os) return location.hash = '#/equipamentos';
   const e = etapa(os);
   let fone = String(os.telefone).replace(/\D/g,'');
   if (fone.length <= 11) fone = '55' + fone;
@@ -210,11 +210,19 @@ async function detalhe(id) {
   $('#excluir').onclick = async () => {
     if (retornos(os).length) return avisar('Esta OS tem retornos vinculados. Exclua ou desvincule os retornos antes.');
     if (!confirm(`Excluir ${os.codigo} definitivamente?`)) return;
-    try { await DB.excluir(id); location.hash = '#/'; } catch { avisar('Não foi possível excluir. Confira a internet.'); }
+    try { await DB.excluir(id); location.hash = '#/equipamentos'; } catch { avisar('Não foi possível excluir. Confira a internet.'); }
   };
 }
 
 let perfil = null;
+function telaInicio() {
+  app.innerHTML = `<h1>Início</h1><div class="modulos">
+  <a class="modulo" href="#/financeiro"><b>Controle de notas fiscais e boletos</b><span>Em breve</span></a>
+  <a class="modulo" href="#/equipamentos"><b>Controle de equipamentos</b><span>Ordens de serviço</span></a></div>`;
+}
+function telaFinanceiro() {
+  app.innerHTML = `<h1>Controle de notas fiscais e boletos</h1><p>Este módulo ainda está em construção.</p><a class="btn" href="#/">Voltar ao início</a>`;
+}
 async function rota() {
   if (!perfil) return;
   const [, pagina, id] = location.hash.split('/');
@@ -225,7 +233,9 @@ async function rota() {
     else if (pagina === 'retorno') await formulario(undefined, decodeURIComponent(id));
     else if (pagina === 'editar') await formulario(decodeURIComponent(id));
     else if (pagina === 'os') await detalhe(decodeURIComponent(id));
-    else await painel();
+    else if (pagina === 'equipamentos') await painel();
+    else if (pagina === 'financeiro') telaFinanceiro();
+    else telaInicio();
   } catch (err) { console.error(err); app.textContent = 'Não foi possível carregar os dados. Confira a internet e a configuração.'; }
   scrollTo(0,0);
 }

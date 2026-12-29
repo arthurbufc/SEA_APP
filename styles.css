@@ -48,3 +48,7 @@ dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:bloc
 .resumo[open] summary:after{content:"Fechar"}
 
 .logo{display:block;height:52px;width:auto;max-width:100%}
+
+.modulos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.modulo{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-height:180px;padding:14px;text-align:center;background:var(--cartao);color:var(--azul);border:3px solid var(--azul);border-radius:12px;text-decoration:none;font-size:1.1rem;overflow-wrap:anywhere}
+.modulo span{color:var(--tinta);font-size:.95rem}
