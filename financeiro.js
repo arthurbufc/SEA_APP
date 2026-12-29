@@ -49,11 +49,31 @@ function graficoEmissao(notas) {
   if (!chaves.length) return '';
   for (let d = chaves[0] + '-01'; d.slice(0,7) < chaves.at(-1); d = somarMeses(d, 1))
     meses[d.slice(0,7)] ||= { qtd: 0, total: 0 };
-  const maior = Math.max(...Object.values(meses).map(m => m.total)) || 1;
+  const ordem = Object.keys(meses).sort();
   const nome = k => { const s = new Date(k + '-01T00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
-  return `<section class="grafico"><h2>Notas emitidas por mês</h2>${Object.keys(meses).sort().map(k => `<div class="mes">
-    <div><b>${nome(k)}</b><span>${meses[k].qtd} ${meses[k].qtd === 1 ? 'nota' : 'notas'}</span><strong>${reais(meses[k].total)}</strong></div>
-    <div class="barra" aria-hidden="true"><i style="width:${meses[k].total / maior * 100}%"></i></div></div>`).join('')}</section>`;
+  const curto = k => new Date(k + '-01T00:00').toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '') + '/' + k.slice(2,4);
+  const compacto = c => new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 }).format(c / 100);
+  const colunas = (titulo, valor, rotulo) => {
+    const maior = Math.max(...ordem.map(k => valor(meses[k]))) || 1;
+    return `<h2>${titulo}</h2><div class="colunas">${ordem.map(k => {
+      const detalhe = `${nome(k)}: ${meses[k].qtd} ${meses[k].qtd === 1 ? 'nota' : 'notas'}, ${reais(meses[k].total)}`;
+      return `<button type="button" class="coluna" data-detalhe="${detalhe}" aria-label="${detalhe}">
+        <span class="haste"><b>${rotulo(meses[k])}</b><i style="height:${valor(meses[k]) / maior * 130}px"></i></span><small>${curto(k)}</small></button>`;
+    }).join('')}</div>`;
+  };
+  const ultimo = ordem.at(-1);
+  return `<details class="grafico"><summary>Gráficos por mês</summary>
+    ${colunas('Valor emitido (R$)', m => m.total, m => compacto(m.total))}
+    ${colunas('Quantidade de notas', m => m.qtd, m => m.qtd)}
+    <p id="detalhe" aria-live="polite">${nome(ultimo)}: ${meses[ultimo].qtd} ${meses[ultimo].qtd === 1 ? 'nota' : 'notas'}, ${reais(meses[ultimo].total)}</p></details>`;
+}
+
+// Abre nos meses mais recentes e mostra o valor exato da coluna tocada
+function ligarGrafico() {
+  const g = app.querySelector('.grafico');
+  if (!g) return;
+  g.ontoggle = () => g.querySelectorAll('.colunas').forEach(c => c.scrollLeft = c.scrollWidth);
+  g.querySelectorAll('.coluna').forEach(c => c.onclick = () => $('#detalhe').textContent = c.dataset.detalhe);
 }
 
 function listaNotas(notas) {
@@ -107,6 +127,7 @@ function listaNotas(notas) {
     });
   };
   desenhar();
+  ligarGrafico();
   $('#mes').onchange = e => { finMes = e.target.value; desenhar(); };
   $('#todosmeses').onclick = () => { finMes = ''; $('#mes').value = ''; desenhar(); };
   $('#busca').oninput = e => { finBusca = e.target.value; desenhar(); };

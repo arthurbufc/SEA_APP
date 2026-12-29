@@ -64,10 +64,14 @@ fieldset{border:2px solid var(--linha);border-radius:8px;margin:0 0 10px;padding
 
 .marcar{display:flex;align-items:center;gap:10px;min-height:50px}.marcar input{width:26px;min-height:26px;flex:none}
 
-.grafico{background:var(--cartao);border-radius:8px;padding:0 12px 12px;margin:12px 0}
-.grafico h2{margin:0;padding:12px 0 4px}
-.mes{margin-top:10px}.mes>div:first-child{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
-.mes strong{margin-left:auto}
-.barra{height:16px;background:var(--fundo);border-radius:4px;margin-top:4px}.barra i{display:block;height:100%;background:var(--azul);border-radius:4px}
+details.grafico{margin:12px 0}
+.grafico summary{display:flex;justify-content:center;align-items:center;min-height:50px;border:2px solid var(--azul);border-radius:8px;background:#fff;color:var(--azul);font-weight:700;cursor:pointer;list-style:none}
+.grafico summary::-webkit-details-marker{display:none}.grafico summary::after{content:'▾';margin-left:8px}.grafico[open] summary::after{content:'▴'}
+.grafico h2{margin:0;padding:16px 0 4px;font-size:1.05rem}
+.colunas{display:flex;gap:6px;overflow-x:auto;background:var(--cartao);border-radius:8px;padding:8px}
+.grafico .coluna{flex:1 0 56px;max-width:80px;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;gap:4px;min-height:0;padding:0;border:0;border-radius:4px;background:none;color:var(--tinta)}
+.haste{display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:152px}.haste b{font-size:.75rem;text-align:center;white-space:nowrap}.haste i{display:block;background:var(--azul);border-radius:4px 4px 0 0}
+.coluna small{font-size:.75rem;text-align:center}
+#detalhe{margin:8px 0 0;font-weight:700;text-align:center}
 
 .totais .semana{grid-column:1/-1;background:var(--amarelo);border:2px solid var(--tinta)}.totais .semana b{font-size:1.6rem}
