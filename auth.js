@@ -23,11 +23,33 @@ async function entrar() {
 $('#sair').onclick = async () => { await sb.auth.signOut(); perfil = null; location.hash = '#/'; telaLogin(); };
 
 async function telaCliente() {
-  const lista = (await DB.listar()).filter(o => !o.data_entregue);
-  app.innerHTML = `<h1>Meus equipamentos em andamento</h1>${lista.map(o => `<section class="os ${etapa(o)===4?'teste':''}"><div>
-  <b>${esc(o.codigo)}</b> <span class="status">${ETAPAS[etapa(o)]}</span><p>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br>Orçamento: <b>${brl(o.valor_orcamento)}</b><br>Aprovado: ${aprovado(o)}</p>
-  <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento">`).join('')}</div>
-  <ol class="cano">${DATAS.slice(0,8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></div></section>`).join('') || '<p>Você não tem equipamentos em andamento.</p>'}`;
+  const lista = (await DB.listar()).filter(o => !o.data_entregue)
+    .sort((a,b) => String(b.data_recebimento).localeCompare(String(a.data_recebimento)));
+  if (!lista.length) { app.innerHTML = '<h1>Meus equipamentos em andamento</h1><p>Você não tem equipamentos em andamento.</p>'; return; }
+  let busca = '', filtro = -1;
+  const etapas = [...new Set(lista.map(etapa))].sort();
+  app.innerHTML = `<h1>Meus equipamentos em andamento</h1>
+  <input id="busca" type="search" placeholder="Buscar por OS, modelo ou condomínio">
+  <div class="contadores">${[-1, ...etapas].map(i => `<button data-f="${i}" aria-pressed="${i===-1}">${i<0?'Todos':ETAPAS[i]}<b>${i<0?lista.length:lista.filter(o=>etapa(o)===i).length}</b></button>`).join('')}</div>
+  <div id="lista"></div>`;
+  const desenhar = () => {
+    const q = busca.toLowerCase();
+    $('#lista').innerHTML = lista.filter(o => (filtro<0 || etapa(o)===filtro) && `${o.codigo} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''}`.toLowerCase().includes(q))
+      .map(o => `<details class="resumo ${etapa(o)===4?'teste':''}"><summary>
+      <b>${esc(o.codigo)}</b> <span class="status ${etapa(o)===4?'teste':''}">${ETAPAS[etapa(o)]}</span><br>
+      ${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br><b>${brl(o.valor_orcamento)}</b></summary>
+      <p>Valor aprovado: ${aprovado(o)}</p>
+      <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento" loading="lazy">`).join('')}</div>
+      <ol class="cano">${DATAS.slice(0,8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></details>`).join('')
+      || '<p>Nenhum equipamento encontrado.</p>';
+  };
+  desenhar();
+  $('#busca').oninput = e => { busca = e.target.value; desenhar(); };
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+    filtro = +b.dataset.f;
+    app.querySelectorAll('[data-f]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    desenhar();
+  });
 }
 
 async function telaUsuarios() {

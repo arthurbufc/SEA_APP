@@ -40,3 +40,9 @@ input:disabled{background:#dde4ea}
 dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:block;max-width:96vw;max-height:88vh}
 #aviso{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:var(--tinta);color:#fff;padding:14px;border-radius:8px;font-weight:700;display:none;z-index:3}
 @media(min-width:700px){.contadores{grid-template-columns:repeat(4,1fr)}.lista{grid-template-columns:1fr 1fr}}
+
+.resumo{background:var(--cartao);border-left:10px solid var(--azul);border-radius:8px;padding:0 12px;margin-bottom:10px;overflow-wrap:anywhere}
+.resumo.teste{border-left-color:var(--amarelo)}
+.resumo summary{padding:12px 0;cursor:pointer}
+.resumo summary:after{content:"Ver detalhes";display:block;margin-top:6px;color:var(--azul);font-weight:700;text-decoration:underline}
+.resumo[open] summary:after{content:"Fechar"}
