@@ -1,0 +1,167 @@
+// Controle de notas fiscais e boletos a receber (somente administrador)
+const hoje = () => agora().slice(0,10);
+const diaBR = v => v ? v.split('-').reverse().join('/') : '';
+const centavos = v => Math.round(Number(v) * 100);
+const reais = c => brl(c / 100);
+
+// Soma meses mantendo o dia; 31/01 + 1 mês vira o último dia de fevereiro
+function somarMeses(data, n) {
+  const [a,m,d] = data.split('-').map(Number);
+  const ultimo = new Date(a, m + n, 0).getDate();
+  const r = new Date(a, m - 1 + n, Math.min(d, ultimo));
+  return `${r.getFullYear()}-${String(r.getMonth()+1).padStart(2,'0')}-${String(r.getDate()).padStart(2,'0')}`;
+}
+// Divide o total sem perder centavos: a sobra vai para as primeiras parcelas
+function gerarParcelas(total, qtd, primeiro) {
+  const c = centavos(total), base = Math.floor(c / qtd), sobra = c - base * qtd;
+  return Array.from({ length: qtd }, (_, i) => ({ vencimento: somarMeses(primeiro, i),
+    valor: (base + (i < sobra ? 1 : 0)) / 100, boleto: '', pago_em: '' }));
+}
+function situacao(p) {
+  if (p.pago_em) return 'paga';
+  if (p.vencimento < hoje()) return 'vencida';
+  const limite = new Date(hoje() + 'T00:00'); limite.setDate(limite.getDate() + 7);
+  return new Date(p.vencimento + 'T00:00') <= limite ? 'vence' : 'aberta';
+}
+const ROTULO = { paga: 'Paga', vencida: 'Vencida', vence: 'Vence em até 7 dias', aberta: 'Em aberto' };
+const parcelasDe = notas => notas.flatMap(n => n.parcelas.map((p,i) => ({ n, p, i, s: situacao(p) })));
+const soma = itens => itens.reduce((t,x) => t + centavos(x.p.valor), 0);
+
+let finMes = null, finFiltro = 'todas', finBusca = '';
+
+async function telaFinanceiro(id) {
+  let notas;
+  try { notas = await DB.notas(); }
+  catch (e) { console.error(e); app.innerHTML = '<h1>Notas fiscais e boletos</h1><p>Não foi possível carregar. Confira a internet e se o arquivo financeiro.sql foi executado no Supabase.</p>'; return; }
+  if (id === 'nova') return formNota(notas);
+  if (id) return formNota(notas, notas.find(n => n.id === decodeURIComponent(id)));
+  listaNotas(notas);
+}
+
+function listaNotas(notas) {
+  if (finMes === null) finMes = hoje().slice(0,7);
+  const todas = parcelasDe(notas).sort((a,b) => a.p.vencimento.localeCompare(b.p.vencimento));
+  const filtros = { todas: 'Todas', vencida: 'Vencidas', vence: 'Vencem em 7 dias', aberto: 'Em aberto', paga: 'Pagas' };
+  // Vencidas e "vencem em 7 dias" são avisos: mostram todos os meses
+  const geral = () => finFiltro === 'vencida' || finFiltro === 'vence';
+  let visiveis = [];
+  app.innerHTML = `<h1>Notas fiscais e boletos</h1>
+  <div class="acoes"><a class="btn amarelo" href="#/financeiro/nova">+ Nova nota</a><button id="exportar">Exportar CSV</button></div>
+  <label for="mes">Mês de vencimento</label><div class="data"><input id="mes" type="month" value="${finMes}"><button id="todosmeses">Todos os meses</button></div>
+  <div class="totais" id="totais"></div>
+  <input id="busca" type="search" placeholder="Buscar cliente, NF, boleto ou OS" value="${esc(finBusca)}">
+  <div class="contadores">${Object.entries(filtros).map(([k,r]) => `<button data-f="${k}">${r}<b></b></button>`).join('')}</div>
+  <div class="lista" id="lista"></div>`;
+  const passa = (x, f) => f === 'todas' || (f === 'aberto' ? x.s !== 'paga' : x.s === f);
+  const desenhar = () => {
+    const doMes = todas.filter(x => !finMes || x.p.vencimento.startsWith(finMes));
+    $('#totais').innerHTML = [['Total do período', soma(doMes)], ['Recebido', soma(doMes.filter(x => x.s === 'paga'))],
+      ['Em aberto', soma(doMes.filter(x => x.s !== 'paga'))], ['Vencido (todos os meses)', soma(todas.filter(x => x.s === 'vencida'))]]
+      .map(([r,v]) => `<div>${r}<b>${reais(v)}</b></div>`).join('');
+    app.querySelectorAll('[data-f]').forEach(b => {
+      const f = b.dataset.f, base = f === 'vencida' || f === 'vence' ? todas : doMes;
+      b.querySelector('b').textContent = base.filter(x => passa(x, f)).length;
+      b.setAttribute('aria-pressed', f === finFiltro);
+    });
+    const q = finBusca.toLowerCase();
+    visiveis = (geral() ? todas : doMes).filter(x => passa(x, finFiltro)
+      && `${x.n.cliente} ${x.n.numero} ${x.p.boleto} ${x.n.os_codigo}`.toLowerCase().includes(q));
+    $('#lista').innerHTML = visiveis.map((x,k) => `<section class="parcela ${x.s}">
+      <b>${esc(x.n.cliente)}</b> <span class="status">${ROTULO[x.s]}</span>
+      <p>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
+      Vencimento: ${diaBR(x.p.vencimento)}${x.p.pago_em ? '<br>Pago em: ' + diaBR(x.p.pago_em) : ''}<br><b>${brl(x.p.valor)}</b></p>
+      <div class="acoes"><button data-pagar="${k}" class="${x.p.pago_em ? '' : 'primario'}">${x.p.pago_em ? 'Desfazer pagamento' : 'Marcar como paga'}</button>
+      <a class="btn" href="#/financeiro/${encodeURIComponent(x.n.id)}">Abrir nota</a></div></section>`).join('')
+      || '<p>Nenhuma parcela para mostrar.</p>';
+    app.querySelectorAll('[data-pagar]').forEach(b => b.onclick = async () => {
+      const { n, p } = visiveis[+b.dataset.pagar];
+      if (p.pago_em && !confirm('Desfazer o pagamento desta parcela?')) return;
+      const antes = p.pago_em;
+      p.pago_em = antes ? '' : hoje();
+      try { await DB.salvarNota(n); listaNotas(notas); }
+      catch { p.pago_em = antes; avisar('Não foi possível salvar. Confira a internet.'); }
+    });
+  };
+  desenhar();
+  $('#mes').onchange = e => { finMes = e.target.value; desenhar(); };
+  $('#todosmeses').onclick = () => { finMes = ''; $('#mes').value = ''; desenhar(); };
+  $('#busca').oninput = e => { finBusca = e.target.value; desenhar(); };
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { finFiltro = b.dataset.f; desenhar(); });
+  $('#exportar').onclick = () => {
+    const cel = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
+    const linhas = [['cliente','nota_fiscal','emissao','os','parcela','vencimento','valor','boleto','pago_em','situacao'].join(';'),
+      ...visiveis.map(x => [x.n.cliente, x.n.numero, diaBR(x.n.emissao), x.n.os_codigo, `${x.i+1} de ${x.n.parcelas.length}`,
+        diaBR(x.p.vencimento), Number(x.p.valor).toFixed(2).replace('.',','), x.p.boleto, diaBR(x.p.pago_em), ROTULO[x.s]].map(cel).join(';'))];
+    baixar('notas-boletos.csv', '\ufeff' + linhas.join('\r\n'), 'text/csv');
+  };
+}
+
+async function formNota(notas, existente) {
+  if (location.hash !== '#/financeiro/nova' && !existente) return location.hash = '#/financeiro';
+  const ordens = await DB.listar();
+  const n = existente || { id: 'nf' + Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+    cliente: '', numero: '', emissao: hoje(), valor: '', os_id: '', os_codigo: '', observacoes: '', parcelas: [] };
+  let parcelas = n.parcelas.map(p => ({ ...p }));
+  const campo = (c, r, extra='') => `<label for="${c}">${r}</label><input id="${c}" name="${c}" value="${esc(n[c])}" ${extra}>`;
+  app.innerHTML = `<h1>${existente ? 'Editar' : 'Nova'} nota</h1><form>
+  <label for="os_id">OS do equipamento (opcional)</label><select id="os_id" name="os_id"><option value="">Sem vínculo</option>${ordens.map(o => `<option value="${esc(o.id)}" ${o.id===n.os_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select>
+  ${campo('cliente','Cliente','required')}${campo('numero','Número da nota fiscal','required')}
+  ${campo('emissao','Data de emissão','type="date" required')}
+  ${campo('valor','Valor total (R$)','type="number" min="0.01" step="0.01" inputmode="decimal" required')}
+  <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="2">${esc(n.observacoes)}</textarea>
+  <h2>Parcelas</h2>
+  <label for="qtd">Quantidade de parcelas</label><input id="qtd" type="number" min="1" max="60" value="${parcelas.length || 1}">
+  <label for="primeiro">Primeiro vencimento</label><input id="primeiro" type="date" value="${esc(parcelas[0]?.vencimento || '')}">
+  <div class="acoes"><button type="button" id="gerar">Gerar parcelas</button></div>
+  <div id="parcelas"></div>
+  <div class="acoes"><button class="primario">Salvar nota</button><a class="btn" href="#/financeiro">Cancelar</a>${existente ? '<button type="button" class="perigo" id="apagar">Excluir nota</button>' : ''}</div></form>`;
+  const desenhar = () => {
+    $('#parcelas').innerHTML = parcelas.map((p,i) => `<fieldset data-i="${i}"><legend>Parcela ${i+1} de ${parcelas.length}</legend>
+      <label>Vencimento<input type="date" data-c="vencimento" value="${esc(p.vencimento)}" required></label>
+      <label>Valor (R$)<input type="number" min="0.01" step="0.01" data-c="valor" value="${esc(p.valor)}" required></label>
+      <label>Número do boleto<input data-c="boleto" value="${esc(p.boleto)}"></label>
+      <label>Pago em<input type="date" data-c="pago_em" value="${esc(p.pago_em)}"></label></fieldset>`).join('');
+    app.querySelectorAll('[data-c]').forEach(el => el.oninput = () => {
+      parcelas[+el.closest('fieldset').dataset.i][el.dataset.c] = el.value;
+    });
+  };
+  desenhar();
+  $('#os_id').onchange = e => {
+    const o = ordens.find(x => x.id === e.target.value);
+    if (!o) return;
+    $('#cliente').value = o.cliente;
+    if (o.numero_nota_fiscal) $('#numero').value = o.numero_nota_fiscal;
+    if (o.valor_orcamento !== '') $('#valor').value = o.valor_orcamento;
+  };
+  $('#gerar').onclick = () => {
+    const total = $('#valor').value, qtd = Number($('#qtd').value), primeiro = $('#primeiro').value;
+    if (!(centavos(total) > 0) || !Number.isInteger(qtd) || qtd < 1 || qtd > 60 || !primeiro || centavos(total) < qtd)
+      return avisar('Informe o valor total, de 1 a 60 parcelas e o primeiro vencimento.');
+    if (parcelas.some(p => p.pago_em || p.boleto) && !confirm('Gerar de novo apaga pagamentos e números de boleto. Continuar?')) return;
+    parcelas = gerarParcelas(total, qtd, primeiro); desenhar();
+  };
+  app.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const nova = { ...n, ...Object.fromEntries(new FormData(e.target)), parcelas };
+    nova.cliente = nova.cliente.trim(); nova.numero = nova.numero.trim();
+    nova.os_codigo = ordens.find(o => o.id === nova.os_id)?.codigo || '';
+    if (!parcelas.length) return avisar('Toque em "Gerar parcelas" antes de salvar.');
+    if (parcelas.reduce((t,p) => t + centavos(p.valor), 0) !== centavos(nova.valor))
+      return avisar('A soma das parcelas é diferente do valor total. Ajuste ou gere de novo.');
+    if (notas.some(x => x.id !== nova.id && x.numero.toLowerCase() === nova.numero.toLowerCase()))
+      return avisar('Já existe uma nota com esse número.');
+    try { await DB.salvarNota(nova); } catch { return avisar('Não foi possível salvar. Confira a internet.'); }
+    avisar('Nota salva.');
+    // Preenche a NF na OS vinculada, se ela ainda não tiver
+    const os = ordens.find(o => o.id === nova.os_id);
+    if (os && !os.numero_nota_fiscal) {
+      try { await DB.salvar({ ...os, numero_nota_fiscal: nova.numero }); }
+      catch { avisar('Nota salva, mas não consegui preencher a NF na OS.'); }
+    }
+    location.hash = '#/financeiro';
+  };
+  if (existente) $('#apagar').onclick = async () => {
+    if (!confirm(`Excluir a nota ${n.numero} e todas as parcelas?`)) return;
+    try { await DB.excluirNota(n.id); location.hash = '#/financeiro'; } catch { avisar('Não foi possível excluir.'); }
+  };
+}

@@ -52,3 +52,12 @@ dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:bloc
 .modulos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
 .modulo{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;min-height:180px;padding:14px;text-align:center;background:var(--cartao);color:var(--azul);border:3px solid var(--azul);border-radius:12px;text-decoration:none;font-size:1.1rem;overflow-wrap:anywhere}
 .modulo span{color:var(--tinta);font-size:.95rem}
+
+.totais{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.totais div{background:var(--cartao);border-radius:8px;padding:10px;overflow-wrap:anywhere}.totais b{display:block;font-size:1.25rem}
+.parcela{background:var(--cartao);border-radius:8px;border-left:10px solid var(--azul);padding:12px;overflow-wrap:anywhere}
+.parcela.vencida{border-left-color:#a11212}.parcela.vencida .status{background:#a11212}
+.parcela.vence{border-left-color:var(--amarelo)}.parcela.vence .status{background:var(--amarelo);color:var(--tinta)}
+.parcela.paga{border-left-color:#0b6b3a}.parcela.paga .status{background:#0b6b3a}
+.modulo .alerta{color:#a11212}
+fieldset{border:2px solid var(--linha);border-radius:8px;margin:0 0 10px;padding:0 10px 10px}legend{font-weight:800}

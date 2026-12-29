@@ -14,6 +14,9 @@ const DB = {
   async salvar(os) { ok(await sb.from('ordens').upsert(linha(os))); },
   async excluir(id) { ok(await sb.from('ordens').delete().eq('id', id)); },
   async importar(novas) { ok(await sb.from('ordens').upsert(novas.map(o => linha(normalizar(o))))); },
+  async notas() { return ok(await sb.from('notas').select('dados')).map(r => r.dados); },
+  async salvarNota(n) { ok(await sb.from('notas').upsert({ id: n.id, dados: n, atualizado_em: new Date().toISOString() })); },
+  async excluirNota(id) { ok(await sb.from('notas').delete().eq('id', id)); },
   async usuarios() { return ok(await sb.from('perfis').select('*').order('nome')); },
   async gerirUsuario(corpo) {
     const { error } = await sb.functions.invoke('usuarios', { body: corpo });

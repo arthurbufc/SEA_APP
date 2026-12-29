@@ -217,11 +217,14 @@ async function detalhe(id) {
 let perfil = null;
 function telaInicio() {
   app.innerHTML = `<h1>Início</h1><div class="modulos">
-  <a class="modulo" href="#/financeiro"><b>Controle de notas fiscais e boletos</b><span>Em breve</span></a>
+  <a class="modulo" href="#/financeiro"><b>Controle de notas fiscais e boletos</b><span id="resumo-fin">A receber</span></a>
   <a class="modulo" href="#/equipamentos"><b>Controle de equipamentos</b><span>Ordens de serviço</span></a></div>`;
-}
-function telaFinanceiro() {
-  app.innerHTML = `<h1>Controle de notas fiscais e boletos</h1><p>Este módulo ainda está em construção.</p><a class="btn" href="#/">Voltar ao início</a>`;
+  // Aviso de vencimentos no cartão do financeiro
+  DB.notas().then(notas => {
+    const s = parcelasDe(notas), v = s.filter(x => x.s === 'vencida').length, p = s.filter(x => x.s === 'vence').length;
+    const alvo = $('#resumo-fin');
+    if (alvo && (v || p)) alvo.innerHTML = `<b class="alerta">${v} vencida(s), ${p} a vencer em 7 dias</b>`;
+  }).catch(() => {});
 }
 async function rota() {
   if (!perfil) return;
@@ -234,7 +237,7 @@ async function rota() {
     else if (pagina === 'editar') await formulario(decodeURIComponent(id));
     else if (pagina === 'os') await detalhe(decodeURIComponent(id));
     else if (pagina === 'equipamentos') await painel();
-    else if (pagina === 'financeiro') telaFinanceiro();
+    else if (pagina === 'financeiro') await telaFinanceiro(id);
     else telaInicio();
   } catch (err) { console.error(err); app.textContent = 'Não foi possível carregar os dados. Confira a internet e a configuração.'; }
   scrollTo(0,0);
