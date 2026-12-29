@@ -23,24 +23,25 @@ async function entrar() {
 $('#sair').onclick = async () => { await sb.auth.signOut(); perfil = null; location.hash = '#/'; telaLogin(); };
 
 async function telaCliente() {
-  const lista = (await DB.listar()).filter(o => !o.data_entregue)
-    .sort((a,b) => String(b.data_recebimento).localeCompare(String(a.data_recebimento)));
-  if (!lista.length) { app.innerHTML = '<h1>Meus equipamentos em andamento</h1><p>Você não tem equipamentos em andamento.</p>'; return; }
+  // Em andamento primeiro, depois as entregues; as mais recentes no topo
+  const lista = (await DB.listar()).sort((a,b) => !!a.data_entregue - !!b.data_entregue
+    || String(b.data_recebimento).localeCompare(String(a.data_recebimento)));
+  if (!lista.length) { app.innerHTML = '<h1>Meus equipamentos</h1><p>Você ainda não tem equipamentos cadastrados.</p>'; return; }
   let busca = '', filtro = -1;
   const etapas = [...new Set(lista.map(etapa))].sort();
-  app.innerHTML = `<h1>Meus equipamentos em andamento</h1>
-  <input id="busca" type="search" placeholder="Buscar por OS, modelo ou condomínio">
+  app.innerHTML = `<h1>Meus equipamentos</h1>
+  <input id="busca" type="search" placeholder="Buscar por OS, modelo, condomínio ou NF">
   <div class="contadores">${[-1, ...etapas].map(i => `<button data-f="${i}" aria-pressed="${i===-1}">${i<0?'Todos':ETAPAS[i]}<b>${i<0?lista.length:lista.filter(o=>etapa(o)===i).length}</b></button>`).join('')}</div>
   <div id="lista"></div>`;
   const desenhar = () => {
     const q = busca.toLowerCase();
-    $('#lista').innerHTML = lista.filter(o => (filtro<0 || etapa(o)===filtro) && `${o.codigo} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''}`.toLowerCase().includes(q))
+    $('#lista').innerHTML = lista.filter(o => (filtro<0 || etapa(o)===filtro) && `${o.codigo} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''} ${o.numero_nota_fiscal || ''}`.toLowerCase().includes(q))
       .map(o => `<details class="resumo ${etapa(o)===4?'teste':''}"><summary>
       <b>${esc(o.codigo)}</b> <span class="status ${etapa(o)===4?'teste':''}">${ETAPAS[etapa(o)]}</span><br>
-      ${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br><b>${brl(o.valor_orcamento)}</b></summary>
-      <p>Valor aprovado: ${aprovado(o)}</p>
+      ${esc(o.tipo)} ${esc(o.modelo)}${o.local ? '<br>Condomínio: ' + esc(o.local) : ''}<br><b>${brl(o.valor_orcamento)}</b>${o.numero_nota_fiscal ? '<br>NF: ' + esc(o.numero_nota_fiscal) : ''}</summary>
+      <p>${o.data_entregue ? '<b>' + garantia(o) + '</b><br>' : ''}Valor aprovado: ${aprovado(o)}<br>Nota fiscal: ${esc(o.numero_nota_fiscal) || 'ainda não emitida'}</p>
       <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento" loading="lazy">`).join('')}</div>
-      <ol class="cano">${DATAS.slice(0,8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></details>`).join('')
+      <ol class="cano">${DATAS.slice(0, o.data_entregue ? 9 : 8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></details>`).join('')
       || '<p>Nenhum equipamento encontrado.</p>';
   };
   desenhar();
