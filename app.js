@@ -1,0 +1,224 @@
+const ETAPAS = ['Recebido','Em Orçamento','Aguardando Aprovação','Em Conserto','Equipamento em Teste','Pronto p/ Retirada/Entrega','Entregue','Retorno / Garantia'];
+const GARANTIA_DIAS = 90;
+let TODAS = [];
+const dia = v => new Date(v.slice(0,10) + 'T00:00');
+const fimGarantia = o => { if (!o?.data_entregue) return null; const d = dia(o.data_entregue); d.setDate(d.getDate() + GARANTIA_DIAS); return d; };
+const retornos = o => TODAS.filter(r => r.os_origem_id === o.id);
+// Entregue com retorno ainda aberto aparece como "Retorno / Garantia"
+const status = o => etapa(o) === 6 && retornos(o).some(r => etapa(r) < 6) ? 7 : etapa(o);
+const sinal = o => {
+  if (!o.os_origem_id) return '';
+  const fim = fimGarantia(TODAS.find(x => x.id === o.os_origem_id));
+  if (!fim) return 'Retorno: OS de origem sem data de entrega';
+  return dia(o.data_recebimento) <= fim ? 'Dentro da garantia (90 dias)' : 'Fora da garantia';
+};
+const garantia = o => {
+  const fim = fimGarantia(o);
+  if (!fim) return 'Garantia de 90 dias começa na entrega';
+  const resta = Math.round((fim - dia(agora())) / 864e5);
+  return `Garantia até ${fim.toLocaleDateString('pt-BR')} (${resta < 0 ? 'encerrada' : resta + ' dias restantes'})`;
+};
+const aprovado = o => o.data_orcamento_aprovado ? brl(o.valor_orcamento) : 'Ainda não aprovado';
+const marca = o => sinal(o) ? `<span class="status ${sinal(o).startsWith('Dentro') ? 'dentro' : ''}">${sinal(o)}</span>` : ''
+// [campo, rótulo, etapa que a data indica]
+const DATAS = [
+  ['data_recebimento','Recebimento',0],
+  ['data_entrada_desmontagem_orcamento','Entrada na desmontagem/orçamento',1],
+  ['data_orcamento_pronto','Orçamento pronto',2],
+  ['data_orcamento_aprovado','Orçamento aprovado',3],
+  ['data_entrada_conserto','Entrada no conserto',3],
+  ['data_conserto_pronto','Conserto pronto',3],
+  ['data_entrada_teste','Entrada no teste',4],
+  ['data_pronta_retirada_entrega','Pronta para retirada/entrega',5],
+  ['data_entregue','Entregue (opcional)',6]
+];
+// Datas preenchidas ao avançar PARA cada etapa
+const AO_AVANCAR = [[],['data_entrada_desmontagem_orcamento'],['data_orcamento_pronto'],
+  ['data_orcamento_aprovado','data_entrada_conserto'],['data_conserto_pronto','data_entrada_teste'],
+  ['data_pronta_retirada_entrega'],['data_entregue']];
+
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const etapa = o => Math.max(0, ...DATAS.filter(d => o[d[0]]).map(d => d[2]));
+const agora = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,16); };
+const dataBR = v => v ? new Date(v).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) : 'Pendente';
+const brl = v => v === '' || v == null ? 'A definir' : Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const selo = o => `<span class="status ${etapa(o)===4?'teste':''}">${ETAPAS[status(o)]}</span>`;
+const fotoOk = f => typeof f === 'string' && f.startsWith('data:image/');
+
+function avisar(texto) {
+  const a = $('#aviso'); a.textContent = texto; a.style.display = 'block';
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => a.style.display = 'none', 3500);
+}
+async function salvar(os) {
+  try { await DB.salvar(os); return true; }
+  catch { avisar('Não foi possível salvar. Confira a internet e tente de novo.'); return false; }
+}
+
+let filtro = -1, busca = '';
+async function painel() {
+  const lista = (await DB.listar()).sort((a,b) => b.data_recebimento.localeCompare(a.data_recebimento));
+  TODAS = lista;
+  const emGarantia = o => sinal(o).startsWith('Dentro');
+  app.innerHTML = `<input id="busca" type="search" placeholder="Buscar cliente, OS, equipamento ou NF" value="${esc(busca)}">
+  <div class="contadores">${[-1,0,1,2,3,4,5,6,7,8].map(i => `<button data-f="${i}" class="${i===4?'teste':''}" aria-pressed="${i===filtro}">${i<0?'Todas':i===8?'Retornos em garantia':ETAPAS[i]}<b>${lista.filter(o => i<0 || (i===8 ? emGarantia(o) : status(o)===i)).length}</b></button>`).join('')}</div>
+  <div class="lista" id="lista"></div>
+  <h2>Backup</h2><div class="acoes"><button id="json">Exportar JSON</button><button id="csv">Exportar CSV</button><label class="btn" style="margin:0">Importar JSON<input id="imp" type="file" accept=".json,application/json" hidden></label></div>`;
+  const desenhar = () => {
+    const q = busca.toLowerCase();
+    const vistas = lista.filter(o => (filtro<0 || (filtro===8 ? emGarantia(o) : status(o)===filtro)) && `${o.codigo} ${o.cliente} ${o.tipo} ${o.modelo} ${o.serie} ${o.numero_nota_fiscal}`.toLowerCase().includes(q));
+    $('#lista').innerHTML = vistas.map(o => `<a class="os ${etapa(o)===4?'teste':''}" href="#/os/${encodeURIComponent(o.id)}">
+      ${fotoOk(o.fotos[0]) ? `<img src="${esc(o.fotos[0])}" alt="">` : '<span class="sem"></span>'}
+      <div><b>${esc(o.codigo)}</b> ${selo(o)}<br><b>${esc(o.cliente)}</b><br>${esc(o.tipo)} ${esc(o.modelo)}<br>${brl(o.valor_orcamento)} ${marca(o)}</div></a>`).join('')
+      || `<p>${lista.length ? 'Nenhuma OS com esse filtro.' : 'Nenhuma OS ainda. Toque em "+ Nova OS" para registrar o primeiro equipamento.'}</p>`;
+  };
+  desenhar();
+  $('#busca').oninput = e => { busca = e.target.value; desenhar(); };
+  app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filtro = +b.dataset.f; painel(); });
+  $('#json').onclick = () => baixar('os-bombas.json', JSON.stringify(lista), 'application/json');
+  $('#csv').onclick = () => {
+    const campos = ['codigo','cliente','telefone','tipo','modelo','serie','observacoes','valor_orcamento','numero_nota_fiscal','os_origem_id', ...DATAS.map(d=>d[0])];
+    const cel = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
+    const linhas = [[...campos,'data_fim_garantia','retorno','status'].join(';'), ...lista.map(o => [...campos.map(c => cel(c==='valor_orcamento' ? String(o[c]).replace('.',',') : o[c])), cel(fimGarantia(o)?.toLocaleDateString('pt-BR')), cel(sinal(o)), cel(ETAPAS[status(o)])].join(';'))];
+    baixar('os-bombas.csv', '\ufeff' + linhas.join('\r\n'), 'text/csv');
+  };
+  $('#imp').onchange = async e => {
+    try {
+      const dados = JSON.parse(await e.target.files[0].text());
+      if (!Array.isArray(dados) || !dados.every(o => o.id && o.codigo && o.data_recebimento && Array.isArray(o.fotos))) throw 0;
+      await DB.importar(dados); avisar(`${dados.length} OS importadas.`); painel();
+    } catch { avisar('Importação falhou. Use um JSON exportado por este app e confira a internet.'); }
+  };
+}
+function baixar(nome, texto, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], {type: tipo}));
+  a.download = nome; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// Reduz a foto antes de salvar, pois o LocalStorage é pequeno (~5 MB)
+async function comprimir(arquivo) {
+  const img = new Image(); img.src = URL.createObjectURL(arquivo); await img.decode();
+  const k = Math.min(1, 900 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = img.width*k; c.height = img.height*k;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(img.src);
+  return c.toDataURL('image/jpeg', .65);
+}
+
+async function formulario(id, origemId) {
+  const lista = TODAS = await DB.listar();
+  const clientes = (await DB.usuarios()).filter(u => u.papel === 'cliente');
+  const n = Math.max(0, ...lista.map(o => +String(o.codigo).replace(/\D/g,'') || 0)) + 1;
+  const os = id ? await DB.obter(id) : { id: Date.now().toString(36) + Math.random().toString(36).slice(2,7),
+    codigo: 'OS-' + String(n).padStart(4,'0'), data_recebimento: agora(), valor_orcamento: '', fotos: [], os_origem_id: '' };
+  const origem = !id && lista.find(o => o.id === origemId);
+  if (origem) for (const c of ['cliente','cliente_id','telefone','tipo','modelo','serie']) os[c] = origem[c];
+  if (origem) os.os_origem_id = origem.id;
+  if (!os) return location.hash = '#/';
+  let fotos = [...os.fotos];
+  const campo = (c, r, extra='') => `<label for="${c}">${r}</label><input id="${c}" name="${c}" value="${esc(os[c])}" ${extra}>`;
+  app.innerHTML = `<h1>${id?'Editar':'Nova'} OS</h1><form>
+  ${campo('codigo','Código da OS','required')}${campo('cliente','Nome do cliente','required')}
+  ${campo('telefone','Telefone com DDD','type="tel" required')}${campo('tipo','Tipo de equipamento','required')}
+  ${campo('modelo','Marca/modelo','required')}${campo('serie','Número de série')}
+  <label for="cliente_id">Acesso do cliente</label><select id="cliente_id" name="cliente_id"><option value="">Sem acesso</option>${clientes.map(u => `<option value="${esc(u.id)}" ${u.id===os.cliente_id?'selected':''}>${esc(u.nome)} - ${esc(u.email)}</option>`).join('')}</select>
+  <label for="os_origem_id">Retorno da OS anterior</label><select id="os_origem_id" name="os_origem_id"><option value="">Não é retorno</option>${lista.filter(o => o.id !== os.id && o.data_entregue).map(o => `<option value="${esc(o.id)}" ${o.id===os.os_origem_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select><p id="aviso-garantia" role="status"></p>
+  <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="3">${esc(os.observacoes)}</textarea>
+  ${campo('valor_orcamento','Valor do orçamento (R$)','type="number" min="0" step="0.01" inputmode="decimal"')}
+  ${campo('numero_nota_fiscal','Número da nota fiscal')}
+  <h2>Fotos (a primeira é a de chegada)</h2>
+  <div class="acoes"><label class="btn primario">Tirar foto<input class="foto" type="file" accept="image/*" capture="environment" hidden></label>
+  <label class="btn">Escolher da galeria<input class="foto" type="file" accept="image/*" multiple hidden></label></div>
+  <div class="galeria" id="previas"></div>
+  <h2>Datas</h2>${DATAS.map(([c,r],i) => `<label for="${c}">${r}</label><div class="data"><input id="${c}" name="${c}" type="datetime-local" value="${esc(os[c])}" ${i?'':'required'}><button type="button" data-agora="${c}">Marcar agora</button></div>`).join('')}
+  <div class="acoes"><button class="primario">Salvar OS</button><a class="btn" href="${id?'#/os/'+encodeURIComponent(id):'#/'}">Cancelar</a></div></form>`;
+  const previas = () => {
+    $('#previas').innerHTML = fotos.map((f,i) => `<figure><img src="${fotoOk(f)?esc(f):''}" alt="Foto ${i+1}"><button type="button" class="perigo" data-x="${i}">Remover</button></figure>`).join('');
+    app.querySelectorAll('[data-x]').forEach(b => b.onclick = () => { fotos.splice(+b.dataset.x,1); previas(); });
+  };
+  previas();
+  app.querySelectorAll('.foto').forEach(el => el.onchange = async () => {
+    for (const a of el.files) try { fotos.push(await comprimir(a)); } catch { avisar('Não consegui abrir essa imagem.'); }
+    el.value = ''; previas();
+  });
+  const liberar = () => {
+    $('#valor_orcamento').disabled = !$('#data_entrada_desmontagem_orcamento').value && !$('#valor_orcamento').value;
+    const nf = $('#numero_nota_fiscal');
+    nf.disabled = !$('#data_orcamento_aprovado').value;
+    nf.classList.toggle('destaque', !nf.disabled);
+    nf.placeholder = nf.disabled ? 'Liberado após aprovação do orçamento' : 'Informe a NF';
+    const texto = sinal({ os_origem_id: $('#os_origem_id').value, data_recebimento: $('#data_recebimento').value || agora() });
+    $('#aviso-garantia').innerHTML = texto ? `<b>${texto}</b>` : '';
+  };
+  liberar();
+  app.querySelector('form').oninput = liberar;
+  app.querySelectorAll('[data-agora]').forEach(b => b.onclick = () => { $('#'+b.dataset.agora).value = agora(); liberar(); });
+  app.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const novo = { ...os, ...Object.fromEntries(new FormData(e.target)), fotos };
+    novo.codigo = novo.codigo.trim();
+    if (lista.some(o => o.id !== novo.id && o.codigo.toLowerCase() === novo.codigo.toLowerCase())) return avisar('Já existe uma OS com esse código.');
+    const ant = lista.find(o => o.id === novo.os_origem_id);
+    if (ant && novo.data_recebimento < ant.data_entregue) return avisar('O retorno não pode ser anterior à entrega da OS de origem.');
+    if (await salvar(novo)) { avisar('OS salva.'); location.hash = '#/os/' + encodeURIComponent(novo.id); }
+  };
+}
+
+async function detalhe(id) {
+  TODAS = await DB.listar();
+  const os = TODAS.find(o => o.id === id);
+  if (!os) return location.hash = '#/';
+  const e = etapa(os);
+  let fone = String(os.telefone).replace(/\D/g,'');
+  if (fone.length <= 11) fone = '55' + fone;
+  const msg = `Olá, ${os.cliente}!\nOS ${os.codigo} - ${os.tipo} ${os.modelo}\nSituação: ${ETAPAS[status(os)]}\n${os.data_orcamento_aprovado ? 'Valor aprovado' : 'Orçamento'}: ${brl(os.valor_orcamento)}\nRecebido em: ${dataBR(os.data_recebimento)}${os.numero_nota_fiscal ? '\nNF: ' + os.numero_nota_fiscal : ''}${os.data_entregue ? '\n' + garantia(os) : ''}`;
+  const pai = TODAS.find(o => o.id === os.os_origem_id);
+  app.innerHTML = `<h1>${esc(os.codigo)}</h1>${selo(os)}
+  <p><b>${esc(os.cliente)}</b><br><a href="tel:${esc(os.telefone)}">${esc(os.telefone)}</a><br>${esc(os.tipo)} ${esc(os.modelo)}<br>Série: ${esc(os.serie) || 'não informada'}</p>
+  <p>Orçamento: <b>${brl(os.valor_orcamento)}</b><br>Valor aprovado: <b>${aprovado(os)}</b><br>Nota fiscal: <b>${esc(os.numero_nota_fiscal) || 'não informada'}</b></p>
+  <p><b>${garantia(os)}</b></p>${marca(os)}${pai ? `<p>OS de origem: <a href="#/os/${encodeURIComponent(pai.id)}">${esc(pai.codigo)}</a></p>` : ''}
+  <p style="white-space:pre-wrap">${esc(os.observacoes)}</p>
+  <div class="acoes">${e<6 ? `<button class="amarelo" id="avancar">Avançar para: ${ETAPAS[e+1]}</button>` : ''}
+  <a class="btn zap" target="_blank" rel="noopener" href="https://wa.me/${fone}?text=${encodeURIComponent(msg)}">Enviar no WhatsApp</a>
+  <a class="btn" href="#/editar/${encodeURIComponent(id)}">Editar</a>${os.data_entregue ? `<a class="btn primario" href="#/retorno/${encodeURIComponent(id)}">Registrar retorno em garantia</a>` : ''}</div>
+  <h2>Histórico de retornos</h2>${retornos(os).map(r => `<p><a href="#/os/${encodeURIComponent(r.id)}">${esc(r.codigo)}</a>, ${dataBR(r.data_recebimento)}, ${ETAPAS[etapa(r)]} ${marca(r)}</p>`).join('') || '<p>Nenhum retorno.</p>'}
+  <h2>Fotos</h2><div class="galeria">${os.fotos.filter(fotoOk).map((f,i) => `<figure><img src="${esc(f)}" alt="Foto ${i+1}"><figcaption>${i?'Foto '+(i+1):'Chegada'}</figcaption></figure>`).join('') || '<p>Sem foto. Toque em Editar para adicionar.</p>'}</div>
+  <h2>Linha do tempo</h2><ol class="cano">${DATAS.map(([c,r]) => `<li class="${os[c]?'ok':''}"><b>${r}</b><br>${dataBR(os[c])}</li>`).join('')}</ol>
+  <button class="perigo" id="excluir">Excluir OS</button><dialog><img alt="Foto ampliada"></dialog>`;
+  const d = app.querySelector('dialog');
+  app.querySelectorAll('.galeria img').forEach(i => i.onclick = () => { d.firstChild.src = i.src; d.showModal(); });
+  d.onclick = () => d.close();
+  if (e<6) $('#avancar').onclick = async () => {
+    if (e === 1 && os.valor_orcamento === '') { avisar('Informe o valor do orçamento antes de avançar.'); location.hash = '#/editar/' + encodeURIComponent(id); return; }
+    if (!confirm(`Mover para "${ETAPAS[e+1]}"?`)) return;
+    AO_AVANCAR[e+1].forEach(c => os[c] ||= agora());
+    if (await salvar(os)) detalhe(id);
+  };
+  $('#excluir').onclick = async () => {
+    if (retornos(os).length) return avisar('Esta OS tem retornos vinculados. Exclua ou desvincule os retornos antes.');
+    if (!confirm(`Excluir ${os.codigo} definitivamente?`)) return;
+    try { await DB.excluir(id); location.hash = '#/'; } catch { avisar('Não foi possível excluir. Confira a internet.'); }
+  };
+}
+
+let perfil = null;
+async function rota() {
+  if (!perfil) return;
+  const [, pagina, id] = location.hash.split('/');
+  try {
+    if (perfil.papel !== 'admin') await telaCliente();
+    else if (pagina === 'usuarios') await telaUsuarios();
+    else if (pagina === 'nova') await formulario();
+    else if (pagina === 'retorno') await formulario(undefined, decodeURIComponent(id));
+    else if (pagina === 'editar') await formulario(decodeURIComponent(id));
+    else if (pagina === 'os') await detalhe(decodeURIComponent(id));
+    else await painel();
+  } catch (err) { console.error(err); app.textContent = 'Não foi possível carregar os dados. Confira a internet e a configuração.'; }
+  scrollTo(0,0);
+}
+addEventListener('hashchange', rota);
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

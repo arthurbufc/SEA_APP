@@ -1,0 +1,51 @@
+function telaLogin() {
+  $('nav').hidden = true;
+  app.innerHTML = `<h1>Entrar</h1><form><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required>
+  <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required>
+  <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a oficina.</p>`;
+  app.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value });
+    if (error) return avisar('Não foi possível entrar. Confira e-mail, senha e conexão.');
+    entrar();
+  };
+}
+async function entrar() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return telaLogin();
+  const { data } = await sb.from('perfis').select('*').eq('id', session.user.id).single();
+  if (!data) return telaLogin();
+  perfil = data;
+  $('nav').hidden = false;
+  document.querySelectorAll('.so-admin').forEach(el => el.hidden = perfil.papel !== 'admin');
+  rota();
+}
+$('#sair').onclick = async () => { await sb.auth.signOut(); perfil = null; location.hash = '#/'; telaLogin(); };
+
+async function telaCliente() {
+  const lista = (await DB.listar()).filter(o => !o.data_entregue);
+  app.innerHTML = `<h1>Meus equipamentos em andamento</h1>${lista.map(o => `<section class="os ${etapa(o)===4?'teste':''}"><div>
+  <b>${esc(o.codigo)}</b> <span class="status">${ETAPAS[etapa(o)]}</span><p>${esc(o.tipo)} ${esc(o.modelo)}<br>Orçamento: <b>${brl(o.valor_orcamento)}</b><br>Aprovado: ${aprovado(o)}</p>
+  <div class="galeria">${o.fotos.filter(fotoOk).map(f => `<img src="${esc(f)}" alt="Foto do equipamento">`).join('')}</div>
+  <ol class="cano">${DATAS.slice(0,8).map(([c,r]) => `<li class="${o[c]?'ok':''}"><b>${r}</b><br>${dataBR(o[c])}</li>`).join('')}</ol></div></section>`).join('') || '<p>Você não tem equipamentos em andamento.</p>'}`;
+}
+
+async function telaUsuarios() {
+  const lista = await DB.usuarios();
+  app.innerHTML = `<h1>Usuários</h1><form id="novo"><label for="nome">Nome do cliente</label><input id="nome" required>
+  <label for="email">E-mail</label><input id="email" type="email" required>
+  <label for="senha">Senha inicial (mínimo 8 caracteres)</label><input id="senha" minlength="8" required autocomplete="off">
+  <div class="acoes"><button class="primario">Criar usuário cliente</button></div></form>
+  ${lista.filter(u => u.papel === 'cliente').map(u => `<section><h2>${esc(u.nome)}</h2>${esc(u.email)}
+  <form data-id="${esc(u.id)}"><div class="acoes"><input minlength="8" placeholder="Nova senha" required><button>Trocar senha</button><button type="button" class="perigo">Excluir acesso</button></div></form></section>`).join('')}`;
+  const agir = async (corpo, texto) => {
+    try { await DB.gerirUsuario(corpo); avisar(texto); telaUsuarios(); }
+    catch (err) { avisar('Falhou: ' + err.message); }
+  };
+  $('#novo').onsubmit = e => { e.preventDefault(); agir({ acao: 'criar', nome: $('#nome').value, email: $('#email').value, senha: $('#senha').value }, 'Usuário criado.'); };
+  app.querySelectorAll('[data-id]').forEach(f => {
+    f.onsubmit = e => { e.preventDefault(); agir({ acao: 'senha', id: f.dataset.id, senha: f.querySelector('input').value }, 'Senha alterada.'); };
+    f.querySelector('.perigo').onclick = () => confirm('Excluir este acesso? As OS continuam salvas.') && agir({ acao: 'excluir', id: f.dataset.id }, 'Acesso excluído.');
+  });
+}
+entrar();
