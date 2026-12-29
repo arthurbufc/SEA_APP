@@ -38,8 +38,26 @@ async function telaFinanceiro(id) {
   listaNotas(notas);
 }
 
+// Quantidade e valor das notas pelo mês de emissão, inclusive meses sem nota
+function graficoEmissao(notas) {
+  const meses = {};
+  notas.filter(n => n.emissao).forEach(n => {
+    const m = meses[n.emissao.slice(0,7)] ||= { qtd: 0, total: 0 };
+    m.qtd++; m.total += centavos(n.valor);
+  });
+  const chaves = Object.keys(meses).sort();
+  if (!chaves.length) return '';
+  for (let d = chaves[0] + '-01'; d.slice(0,7) < chaves.at(-1); d = somarMeses(d, 1))
+    meses[d.slice(0,7)] ||= { qtd: 0, total: 0 };
+  const maior = Math.max(...Object.values(meses).map(m => m.total)) || 1;
+  const nome = k => { const s = new Date(k + '-01T00:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }); return s[0].toUpperCase() + s.slice(1); };
+  return `<section class="grafico"><h2>Notas emitidas por mês</h2>${Object.keys(meses).sort().map(k => `<div class="mes">
+    <div><b>${nome(k)}</b><span>${meses[k].qtd} ${meses[k].qtd === 1 ? 'nota' : 'notas'}</span><strong>${reais(meses[k].total)}</strong></div>
+    <div class="barra" aria-hidden="true"><i style="width:${meses[k].total / maior * 100}%"></i></div></div>`).join('')}</section>`;
+}
+
 function listaNotas(notas) {
-  if (finMes === null) finMes = hoje().slice(0,7);
+  if (finMes === null) finMes = ''; // abre mostrando todos os meses
   const todas = parcelasDe(notas).sort((a,b) => a.p.vencimento.localeCompare(b.p.vencimento));
   const filtros = { todas: 'Todas', vencida: 'Vencidas', vence: 'Vencem em 7 dias', aberto: 'Em aberto', paga: 'Pagas' };
   // Vencidas e "vencem em 7 dias" são avisos: mostram todos os meses
@@ -47,6 +65,7 @@ function listaNotas(notas) {
   let visiveis = [];
   app.innerHTML = `<h1>Notas fiscais e boletos</h1>
   <div class="acoes"><a class="btn amarelo" href="#/financeiro/nova">+ Nova nota</a><button id="exportar">Exportar CSV</button></div>
+  ${graficoEmissao(notas)}
   <label for="mes">Mês de vencimento</label><div class="data"><input id="mes" type="month" value="${finMes}"><button id="todosmeses">Todos os meses</button></div>
   <div class="totais" id="totais"></div>
   <input id="busca" type="search" placeholder="Buscar cliente, NF, orçamento, boleto ou OS" value="${esc(finBusca)}">
@@ -54,18 +73,21 @@ function listaNotas(notas) {
   <div class="lista" id="lista"></div>`;
   const passa = (x, f) => f === 'todas' || (f === 'aberto' ? x.s !== 'paga' : x.s === f);
   const desenhar = () => {
-    const doMes = todas.filter(x => !finMes || x.p.vencimento.startsWith(finMes));
+    // Ao buscar (um cliente, uma NF), o filtro de mês é ignorado; os totais passam a ser da busca
+    const sem = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f,.\-]/g,'').replace(/\s+/g,' ').toLowerCase();
+    const q = sem(finBusca).trim();
+    const achadas = todas.filter(x => sem(`${x.n.cliente} ${x.n.numero} ${x.n.contrato ? 'contrato de manutenção' : x.n.orcamento || ''} ${x.p.boleto} ${x.n.os_codigo}`).includes(q));
+    const doMes = achadas.filter(x => q || !finMes || x.p.vencimento.startsWith(finMes));
     $('#totais').innerHTML = [['Total do período', soma(doMes)], ['Recebido', soma(doMes.filter(x => x.s === 'paga'))],
-      ['Em aberto', soma(doMes.filter(x => x.s !== 'paga'))], ['Vencido (todos os meses)', soma(todas.filter(x => x.s === 'vencida'))]]
-      .map(([r,v]) => `<div>${r}<b>${reais(v)}</b></div>`).join('');
+      ['Em aberto', soma(doMes.filter(x => x.s !== 'paga'))], ['Vencido (todos os meses)', soma(achadas.filter(x => x.s === 'vencida'))]]
+      .map(([r,v]) => `<div>${r}<b>${reais(v)}</b></div>`).join('')
+      + (p => `<div class="semana">A receber em 7 dias<b>${reais(soma(p))}</b>${p.length} ${p.length === 1 ? 'parcela' : 'parcelas'}</div>`)(achadas.filter(x => x.s === 'vence'));
     app.querySelectorAll('[data-f]').forEach(b => {
-      const f = b.dataset.f, base = f === 'vencida' || f === 'vence' ? todas : doMes;
+      const f = b.dataset.f, base = f === 'vencida' || f === 'vence' ? achadas : doMes;
       b.querySelector('b').textContent = base.filter(x => passa(x, f)).length;
       b.setAttribute('aria-pressed', f === finFiltro);
     });
-    const q = finBusca.toLowerCase();
-    visiveis = (geral() ? todas : doMes).filter(x => passa(x, finFiltro)
-      && `${x.n.cliente} ${x.n.numero} ${x.n.contrato ? 'contrato de manutenção' : x.n.orcamento || ''} ${x.p.boleto} ${x.n.os_codigo}`.toLowerCase().includes(q));
+    visiveis = (geral() ? achadas : doMes).filter(x => passa(x, finFiltro));
     $('#lista').innerHTML = visiveis.map((x,k) => `<section class="parcela ${x.s}">
       <b>${esc(x.n.cliente)}</b> <span class="status">${ROTULO[x.s]}</span>
       <p>${x.n.contrato ? 'Contrato de manutenção' : 'Orçamento: ' + (esc(x.n.orcamento) || 'não informado')}<br>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>

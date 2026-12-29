@@ -63,3 +63,11 @@ dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:bloc
 fieldset{border:2px solid var(--linha);border-radius:8px;margin:0 0 10px;padding:0 10px 10px}legend{font-weight:800}
 
 .marcar{display:flex;align-items:center;gap:10px;min-height:50px}.marcar input{width:26px;min-height:26px;flex:none}
+
+.grafico{background:var(--cartao);border-radius:8px;padding:0 12px 12px;margin:12px 0}
+.grafico h2{margin:0;padding:12px 0 4px}
+.mes{margin-top:10px}.mes>div:first-child{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.mes strong{margin-left:auto}
+.barra{height:16px;background:var(--fundo);border-radius:4px;margin-top:4px}.barra i{display:block;height:100%;background:var(--azul);border-radius:4px}
+
+.totais .semana{grid-column:1/-1;background:var(--amarelo);border:2px solid var(--tinta)}.totais .semana b{font-size:1.6rem}
