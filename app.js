@@ -126,7 +126,7 @@ async function formulario(id, origemId) {
   ${campo('codigo','Código da OS','required')}${campo('cliente','Nome do cliente','required')}
   ${campo('telefone','Telefone com DDD','type="tel" required')}${campo('tipo','Tipo de equipamento','required')}
   ${campo('modelo','Marca/modelo','required')}${campo('serie','Número de série')}${campo('local','Condomínio')}
-  <label for="cliente_id">Acesso do cliente</label><select id="cliente_id" name="cliente_id"><option value="">Sem acesso</option>${clientes.map(u => `<option value="${esc(u.id)}" ${u.id===os.cliente_id?'selected':''}>${esc(u.nome)} - ${esc(u.email)}</option>`).join('')}</select>
+  <label for="cliente_id">Acesso do cliente</label><select id="cliente_id" name="cliente_id"><option value="">Sem acesso</option>${clientes.map(u => `<option value="${esc(u.id)}" ${u.id===os.cliente_id?'selected':''}>${esc(u.nome)} - ${esc(paraLogin(u.email))}</option>`).join('')}</select>
   <label for="os_origem_id">Retorno da OS anterior</label><select id="os_origem_id" name="os_origem_id"><option value="">Não é retorno</option>${lista.filter(o => o.id !== os.id && o.data_entregue).map(o => `<option value="${esc(o.id)}" ${o.id===os.os_origem_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select><p id="aviso-garantia" role="status"></p>
   <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="3">${esc(os.observacoes)}</textarea>
   ${campo('valor_orcamento','Valor do orçamento (R$)','type="number" min="0" step="0.01" inputmode="decimal"')}

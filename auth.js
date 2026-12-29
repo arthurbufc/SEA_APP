@@ -1,12 +1,17 @@
+// Nome de usuário vira um endereço interno, que o cliente nunca vê
+const DOMINIO = '@usuarios.sea.invalid';
+const paraEmail = v => { v = v.trim().toLowerCase(); return v.includes('@') ? v : v + DOMINIO; };
+const paraLogin = e => String(e).replace(DOMINIO, '');
+
 function telaLogin() {
   $('nav').hidden = true;
-  app.innerHTML = `<h1>Entrar</h1><form><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required>
+  app.innerHTML = `<h1>Entrar</h1><form><label for="email">Usuário ou e-mail</label><input id="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required>
   <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a SEA Soluções Engenharia.</p>`;
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
-    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value });
-    if (error) return avisar('Não foi possível entrar. Confira e-mail, senha e conexão.');
+    const { error } = await sb.auth.signInWithPassword({ email: paraEmail($('#email').value), password: $('#senha').value });
+    if (error) return avisar('Não foi possível entrar. Confira usuário, senha e conexão.');
     entrar();
   };
 }
@@ -56,16 +61,22 @@ async function telaCliente() {
 async function telaUsuarios() {
   const lista = await DB.usuarios();
   app.innerHTML = `<h1>Usuários</h1><form id="novo"><label for="nome">Nome do cliente</label><input id="nome" required>
-  <label for="email">E-mail</label><input id="email" type="email" required>
+  <label for="email">Nome de usuário</label><input id="email" autocapitalize="none" spellcheck="false" placeholder="ex.: condominio.solar" required>
   <label for="senha">Senha inicial (mínimo 8 caracteres)</label><input id="senha" minlength="8" required autocomplete="off">
   <div class="acoes"><button class="primario">Criar usuário cliente</button></div></form>
-  ${lista.filter(u => u.papel === 'cliente').map(u => `<section><h2>${esc(u.nome)}</h2>${esc(u.email)}
+  ${lista.filter(u => u.papel === 'cliente').map(u => `<section><h2>${esc(u.nome)}</h2>Usuário: ${esc(paraLogin(u.email))}
   <form data-id="${esc(u.id)}"><div class="acoes"><input minlength="8" placeholder="Nova senha" required><button>Trocar senha</button><button type="button" class="perigo">Excluir acesso</button></div></form></section>`).join('')}`;
   const agir = async (corpo, texto) => {
     try { await DB.gerirUsuario(corpo); avisar(texto); telaUsuarios(); }
     catch (err) { avisar('Falhou: ' + err.message); }
   };
-  $('#novo').onsubmit = e => { e.preventDefault(); agir({ acao: 'criar', nome: $('#nome').value, email: $('#email').value, senha: $('#senha').value }, 'Usuário criado.'); };
+  $('#novo').onsubmit = e => {
+    e.preventDefault();
+    const usuario = $('#email').value.trim().toLowerCase();
+    if (!/^[a-z0-9](?:[a-z0-9_-]|\.(?=[a-z0-9_-])){2,29}$/.test(usuario))
+      return avisar('Use de 3 a 30 letras sem acento, números, ponto, hífen ou _. Sem espaços.');
+    agir({ acao: 'criar', nome: $('#nome').value, email: paraEmail(usuario), senha: $('#senha').value }, 'Usuário criado.');
+  };
   app.querySelectorAll('[data-id]').forEach(f => {
     f.onsubmit = e => { e.preventDefault(); agir({ acao: 'senha', id: f.dataset.id, senha: f.querySelector('input').value }, 'Senha alterada.'); };
     f.querySelector('.perigo').onclick = () => confirm('Excluir este acesso? As OS continuam salvas.') && agir({ acao: 'excluir', id: f.dataset.id }, 'Acesso excluído.');
