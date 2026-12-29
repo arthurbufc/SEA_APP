@@ -49,7 +49,7 @@ function listaNotas(notas) {
   <div class="acoes"><a class="btn amarelo" href="#/financeiro/nova">+ Nova nota</a><button id="exportar">Exportar CSV</button></div>
   <label for="mes">Mês de vencimento</label><div class="data"><input id="mes" type="month" value="${finMes}"><button id="todosmeses">Todos os meses</button></div>
   <div class="totais" id="totais"></div>
-  <input id="busca" type="search" placeholder="Buscar cliente, NF, boleto ou OS" value="${esc(finBusca)}">
+  <input id="busca" type="search" placeholder="Buscar cliente, NF, orçamento, boleto ou OS" value="${esc(finBusca)}">
   <div class="contadores">${Object.entries(filtros).map(([k,r]) => `<button data-f="${k}">${r}<b></b></button>`).join('')}</div>
   <div class="lista" id="lista"></div>`;
   const passa = (x, f) => f === 'todas' || (f === 'aberto' ? x.s !== 'paga' : x.s === f);
@@ -65,10 +65,10 @@ function listaNotas(notas) {
     });
     const q = finBusca.toLowerCase();
     visiveis = (geral() ? todas : doMes).filter(x => passa(x, finFiltro)
-      && `${x.n.cliente} ${x.n.numero} ${x.p.boleto} ${x.n.os_codigo}`.toLowerCase().includes(q));
+      && `${x.n.cliente} ${x.n.numero} ${x.n.contrato ? 'contrato de manutenção' : x.n.orcamento || ''} ${x.p.boleto} ${x.n.os_codigo}`.toLowerCase().includes(q));
     $('#lista').innerHTML = visiveis.map((x,k) => `<section class="parcela ${x.s}">
       <b>${esc(x.n.cliente)}</b> <span class="status">${ROTULO[x.s]}</span>
-      <p>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
+      <p>${x.n.contrato ? 'Contrato de manutenção' : 'Orçamento: ' + (esc(x.n.orcamento) || 'não informado')}<br>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
       Vencimento: ${diaBR(x.p.vencimento)}${x.p.pago_em ? '<br>Pago em: ' + diaBR(x.p.pago_em) : ''}<br><b>${brl(x.p.valor)}</b></p>
       <div class="acoes"><button data-pagar="${k}" class="${x.p.pago_em ? '' : 'primario'}">${x.p.pago_em ? 'Desfazer pagamento' : 'Marcar como paga'}</button>
       <a class="btn" href="#/financeiro/${encodeURIComponent(x.n.id)}">Abrir nota</a></div></section>`).join('')
@@ -89,8 +89,8 @@ function listaNotas(notas) {
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { finFiltro = b.dataset.f; desenhar(); });
   $('#exportar').onclick = () => {
     const cel = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
-    const linhas = [['cliente','nota_fiscal','emissao','os','parcela','vencimento','valor','boleto','pago_em','situacao'].join(';'),
-      ...visiveis.map(x => [x.n.cliente, x.n.numero, diaBR(x.n.emissao), x.n.os_codigo, `${x.i+1} de ${x.n.parcelas.length}`,
+    const linhas = [['cliente','nota_fiscal','orcamento','emissao','os','parcela','vencimento','valor','boleto','pago_em','situacao'].join(';'),
+      ...visiveis.map(x => [x.n.cliente, x.n.numero, x.n.contrato ? 'Contrato de manutenção' : x.n.orcamento, diaBR(x.n.emissao), x.n.os_codigo, `${x.i+1} de ${x.n.parcelas.length}`,
         diaBR(x.p.vencimento), Number(x.p.valor).toFixed(2).replace('.',','), x.p.boleto, diaBR(x.p.pago_em), ROTULO[x.s]].map(cel).join(';'))];
     baixar('notas-boletos.csv', '\ufeff' + linhas.join('\r\n'), 'text/csv');
   };
@@ -100,12 +100,13 @@ async function formNota(notas, existente) {
   if (location.hash !== '#/financeiro/nova' && !existente) return location.hash = '#/financeiro';
   const ordens = await DB.listar();
   const n = existente || { id: 'nf' + Date.now().toString(36) + Math.random().toString(36).slice(2,7),
-    cliente: '', numero: '', emissao: hoje(), valor: '', os_id: '', os_codigo: '', observacoes: '', parcelas: [] };
+    cliente: '', numero: '', orcamento: '', emissao: hoje(), valor: '', os_id: '', os_codigo: '', observacoes: '', parcelas: [] };
   let parcelas = n.parcelas.map(p => ({ ...p }));
   const campo = (c, r, extra='') => `<label for="${c}">${r}</label><input id="${c}" name="${c}" value="${esc(n[c])}" ${extra}>`;
   app.innerHTML = `<h1>${existente ? 'Editar' : 'Nova'} nota</h1><form>
   <label for="os_id">OS do equipamento (opcional)</label><select id="os_id" name="os_id"><option value="">Sem vínculo</option>${ordens.map(o => `<option value="${esc(o.id)}" ${o.id===n.os_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select>
-  ${campo('cliente','Cliente','required')}${campo('numero','Número da nota fiscal','required')}
+  ${campo('cliente','Cliente','required')}${campo('numero','Número da nota fiscal','required')}<label class="marcar"><input type="checkbox" id="contrato" ${n.contrato?'checked':''}> Contrato de manutenção mensal (sem orçamento)</label>
+  ${campo('orcamento','Número do orçamento','required')}
   ${campo('emissao','Data de emissão','type="date" required')}
   ${campo('valor','Valor total (R$)','type="number" min="0.01" step="0.01" inputmode="decimal" required')}
   <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="2">${esc(n.observacoes)}</textarea>
@@ -126,6 +127,13 @@ async function formNota(notas, existente) {
     });
   };
   desenhar();
+  const ajustarContrato = () => {
+    const c = $('#contrato').checked, campoOrc = $('#orcamento');
+    campoOrc.disabled = c; campoOrc.required = !c;
+    if (c) campoOrc.value = '';
+  };
+  ajustarContrato();
+  $('#contrato').onchange = ajustarContrato;
   $('#os_id').onchange = e => {
     const o = ordens.find(x => x.id === e.target.value);
     if (!o) return;
@@ -143,7 +151,9 @@ async function formNota(notas, existente) {
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const nova = { ...n, ...Object.fromEntries(new FormData(e.target)), parcelas };
-    nova.cliente = nova.cliente.trim(); nova.numero = nova.numero.trim();
+    nova.cliente = nova.cliente.trim(); nova.numero = nova.numero.trim(); nova.contrato = $('#contrato').checked;
+    nova.orcamento = nova.contrato ? '' : nova.orcamento.trim();
+    if (!nova.contrato && !nova.orcamento) return avisar('Informe o número do orçamento.');
     nova.os_codigo = ordens.find(o => o.id === nova.os_id)?.codigo || '';
     if (!parcelas.length) return avisar('Toque em "Gerar parcelas" antes de salvar.');
     if (parcelas.reduce((t,p) => t + centavos(p.valor), 0) !== centavos(nova.valor))

@@ -61,3 +61,5 @@ dialog{border:0;padding:0;background:#000;max-width:96vw}dialog img{display:bloc
 .parcela.paga{border-left-color:#0b6b3a}.parcela.paga .status{background:#0b6b3a}
 .modulo .alerta{color:#a11212}
 fieldset{border:2px solid var(--linha);border-radius:8px;margin:0 0 10px;padding:0 10px 10px}legend{font-weight:800}
+
+.marcar{display:flex;align-items:center;gap:10px;min-height:50px}.marcar input{width:26px;min-height:26px;flex:none}
