@@ -218,7 +218,8 @@ let perfil = null;
 function telaInicio() {
   app.innerHTML = `<h1>Início</h1><div class="modulos">
   <a class="modulo" href="#/financeiro"><b>Controle de notas fiscais e boletos</b><span id="resumo-fin">A receber</span></a>
-  <a class="modulo" href="#/equipamentos"><b>Controle de equipamentos</b><span>Ordens de serviço</span></a></div>`;
+  <a class="modulo" href="#/equipamentos"><b>Controle de equipamentos</b><span>Ordens de serviço</span></a>
+  <a class="modulo" href="#/comercial"><b>Pedidos e orçamentos</b><span>Serviços, materiais e clientes</span></a></div>`;
   // Aviso de vencimentos no cartão do financeiro
   DB.notas().then(notas => {
     const s = parcelasDe(notas), v = s.filter(x => x.s === 'vencida').length, p = s.filter(x => x.s === 'vence').length;
@@ -238,6 +239,7 @@ async function rota() {
     else if (pagina === 'os') await detalhe(decodeURIComponent(id));
     else if (pagina === 'equipamentos') await painel();
     else if (pagina === 'financeiro') await telaFinanceiro(id);
+    else if (pagina === 'comercial') await telaComercial();
     else telaInicio();
   } catch (err) { console.error(err); app.textContent = 'Não foi possível carregar os dados. Confira a internet e a configuração.'; }
   scrollTo(0,0);
