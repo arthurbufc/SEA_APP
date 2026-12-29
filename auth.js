@@ -6,7 +6,7 @@ function telaLogin() {
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#senha').value });
-    if (error) return avisar('Não foi possível entrar. Confira e-mail, senha e conexão.');
+   if (error) return avisar('Erro: ' + error.message);
     entrar();
   };
 }
