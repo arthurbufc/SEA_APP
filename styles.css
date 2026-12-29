@@ -99,3 +99,20 @@ details.grafico{margin:12px 0}
   .itens tr,.soma,.assinaturas{break-inside:avoid}
   .assinaturas{text-align:center;margin-top:24px}.assinaturas>div{display:flex;gap:30px;margin-top:40px}.assinaturas>div>div{flex:1;border-top:1px solid #000;padding-top:4px}
 }
+.carregando{display:flex;flex-direction:column;align-items:center;gap:14px;padding:60px 0;font-weight:700;color:var(--azul)}
+.carregando i{width:56px;height:56px;border-radius:50%;border:6px solid #c9d4e3;border-top-color:var(--azul);animation:girar .8s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.carregando i{animation-duration:2.5s}}
+/* Cores das situações dos pedidos */
+.status.cor-amarelo,select.cor-amarelo{background:var(--amarelo);color:var(--tinta)}
+.status.cor-azul,select.cor-azul{background:var(--azul);color:#fff}
+.status.cor-verde,select.cor-verde{background:#0b6b3a;color:#fff}
+.status.cor-vermelho,select.cor-vermelho{background:#a11212;color:#fff}
+select[class^=cor-]{font-weight:700}select[class^=cor-] option{background:#fff;color:var(--tinta)}
+/* Janela de escolha do catálogo */
+dialog.escolha{width:min(600px,100% - 16px);max-height:90vh;max-height:90dvh;border:0;border-radius:12px;padding:12px;background:var(--fundo);color:var(--tinta)}
+dialog.escolha::backdrop{background:#0009}
+.escolha h2{margin:0}.escolha>button{width:100%;margin:12px 0 8px}
+.escolha .opcoes{display:grid;gap:8px;margin-top:8px}
+.escolha .opcao{display:block;text-align:left;border-color:var(--linha);color:var(--tinta);font-weight:400}
+.opcao b,.opcao span,.opcao strong{display:block}

@@ -1,6 +1,9 @@
 // Pedidos, orçamentos e serviços (somente administrador)
-const SITUACOES = { pending: 'Pendente', awaitingApproval: 'Aguardando aprovação', approved: 'Aprovado',
-  awaitingPayment: 'Aguardando pagamento', completed: 'Concluído', guarantee: 'Em garantia', cancelled: 'Cancelado' };
+const SITUACOES = { pending: 'Pendente', awaitingApproval: 'Aguardando aprovação', sent: 'Enviado', approved: 'Aprovado',
+  inProgress: 'Em andamento', awaitingPayment: 'Aguardando pagamento', completed: 'Concluído', guarantee: 'Em garantia', cancelled: 'Cancelado' };
+const CORES = { pending: 'amarelo', awaitingApproval: 'amarelo', sent: 'azul', approved: 'azul', inProgress: 'azul',
+  awaitingPayment: 'azul', completed: 'verde', guarantee: 'verde', cancelled: 'vermelho' };
+const seloPedido = p => `<span class="status cor-${CORES[p.status]}">${SITUACOES[p.status] || ''}</span>`;
 const MEIOS = ['Boleto', 'Transferência bancária', 'Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Cheque'];
 const GRUPOS = { servico: ['servicos', 'Serviços', 'serviço'], material: ['materiais', 'Materiais', 'material'] };
 const memoria = {};
@@ -82,7 +85,7 @@ async function listaPedidos() {
     topo: '<a class="btn amarelo" href="#/comercial/novo">Criar novo pedido</a>',
     texto: p => `${numeroDe(p)} ${p.cliente_nome} ${p.referencia} ${p.equipamento}`,
     cartao: p => `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}">
-      <b>${numeroDe(p)}</b> <span class="status">${SITUACOES[p.status] || ''}</span><br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>
+      <b>${numeroDe(p)}</b> ${seloPedido(p)}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>
       ${esc(p.referencia || p.equipamento)}<br>${diaBR(p.data)} · <b>${brl(p.total)}</b></a>` });
 }
 
@@ -102,7 +105,7 @@ async function verPedido(id) {
   const rota = encodeURIComponent(p.id);
   app.innerHTML = `${voltar('#/comercial/pedidos', 'Pedidos')}<h1>Pedido ${numeroDe(p)}</h1>
   <p>${diaBR(p.data)}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>${esc(p.referencia)}</p>
-  <label for="st">Situação</label><select id="st">${Object.entries(SITUACOES).map(([k, r]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${r}</option>`).join('')}</select>
+  <label for="st">Situação</label><select id="st" class="cor-${CORES[p.status]}">${Object.entries(SITUACOES).map(([k, r]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${r}</option>`).join('')}</select>
   <div class="acoes"><button class="primario" id="pdf">Gerar PDF</button><a class="btn" href="#/comercial/editar/${rota}">Editar</a><a class="btn" href="#/comercial/copiar/${rota}">Duplicar</a></div>
   ${basicas(p)}${tabelaItens('Serviços', p.servicos)}${tabelaItens('Materiais', p.materiais)}${resumoValores(p)}
   ${bloco('Condições de pagamento', p.condicoes)}${bloco('Meios de pagamento', p.meios.join(', '))}${bloco('Garantia', [p.garantia, p.garantia_texto].filter(Boolean).join('\n'))}
@@ -110,6 +113,7 @@ async function verPedido(id) {
   ${p.recebimentos?.length ? `<h2>Recebimentos no Agenda Boa</h2>${p.recebimentos.map(r => `<p>${diaBR(r.data)}: ${brl(r.valor)} (${esc(r.situacao)}${r.forma ? ', ' + esc(r.forma) : ''})</p>`).join('')}` : ''}
   <div class="acoes"><button class="perigo" id="excluir">Excluir pedido</button></div>`;
   $('#st').onchange = async e => {
+    e.target.className = 'cor-' + CORES[e.target.value];
     try { await gravar('pedidos', { ...p, status: e.target.value }); avisar('Situação atualizada.'); } catch { avisar('Não foi possível salvar.'); }
   };
   $('#pdf').onclick = () => gerarPDF(p).catch(() => avisar('Não foi possível gerar o PDF.'));
@@ -119,7 +123,13 @@ async function verPedido(id) {
   };
 }
 
-async function empresa() { return (await ler('ajustes')).find(a => a.id === 'empresa') || { id: 'empresa' }; }
+// Informações adicionais padrão dos orçamentos novos
+const INFO_SEA = 'SEA SERVICOS ESPECIALIZADOS LTDA\nCNPJ: 64.734.516/0001-42\nRua Antonina do Norte, 48 – CEP 60325-610\nSão Gerardo – Fortaleza – CE\ncomercial@seaeng.com.br';
+async function empresa() {
+  const e = (await ler('ajustes')).find(a => a.id === 'empresa') || { id: 'empresa' };
+  // Troca o texto vazio ou com o CNPJ antigo (vindo do Agenda Boa) pelos dados da SEA
+  return !e.info_padrao || e.info_padrao.includes('20.895.491') ? { ...e, info_padrao: INFO_SEA } : e;
+}
 
 async function gerarPDF(p) {
   const e = await empresa(), c = (await ler('clientes')).find(x => x.id === p.cliente_id) || { nome: p.cliente_nome, telefones: [] };
@@ -152,7 +162,7 @@ async function montarPedido(id, copia) {
     validade: '10 dias', prazo: '', equipamento: '', observacoes: '', servicos: [], materiais: [], desconto: '', entrega: '', outras: '',
     condicoes: '', meios: ['Boleto', 'Transferência bancária', 'Pix'], garantia: '90 dias', garantia_texto: e.garantia_padrao || '', info: e.info_padrao || '', anotacoes: '' });
   if (!antigo) p.id = novoId();
-  if (copia) Object.assign(p, { id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '' });
+  if (copia) Object.assign(p, { id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
 
   const campo = (k, r, tipo = 'text') => `<label for="p-${k}">${r}</label><input id="p-${k}" data-p="${k}" type="${tipo}" value="${esc(p[k])}">`;
   const area = (k, r, n = 3) => `<label for="p-${k}">${r}</label><textarea id="p-${k}" data-p="${k}" rows="${n}">${esc(p[k])}</textarea>`;
@@ -206,8 +216,13 @@ async function montarPedido(id, copia) {
   somar();
   app.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     const tipo = b.dataset.add;
-    p[GRUPOS[tipo][0]].push({ descricao: '', detalhes: '', unidade: 'un.', qtd: 1, preco: '', total: 0 });
-    desenhar(tipo);
+    escolherItem(tipo, catalogo, x => {
+      const i = { descricao: x.descricao, detalhes: x.detalhes || '', unidade: x.unidade, qtd: 1, preco: x.preco, marca: x.marca, custo: x.custo };
+      i.total = totalItem(i);
+      p[GRUPOS[tipo][0]].push(i);
+      desenhar(tipo); somar();
+      $('#' + GRUPOS[tipo][0]).lastElementChild.scrollIntoView({ block: 'center' });
+    });
   });
   app.querySelectorAll('[data-p]').forEach(el => el.addEventListener('input', () => { p[el.dataset.p] = el.value; somar(); }));
   $('#fp').onsubmit = async ev => {
@@ -226,6 +241,62 @@ async function montarPedido(id, copia) {
       location.hash = '#/comercial/pedido/' + encodeURIComponent(p.id);
     } catch { botao.disabled = false; avisar('Não foi possível salvar. Confira a internet.'); }
   };
+}
+
+// Janela para escolher um item do catálogo ou cadastrar um novo sem sair do pedido
+function escolherItem(tipo, catalogo, usar) {
+  const [, titulo, um] = GRUPOS[tipo], material = tipo === 'material';
+  const itens = catalogo.filter(c => c.tipo === tipo).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+  const d = document.createElement('dialog');
+  d.className = 'escolha';
+  app.append(d); // some junto com a tela se o usuário sair dela
+  d.onclose = () => d.remove();
+  const topo = t => `<div class="rodape"><h2>${t}</h2><button type="button" data-fechar>Fechar</button></div>`;
+  const ligarFechar = () => d.querySelector('[data-fechar]').onclick = () => d.close();
+  const escolher = x => { d.close(); usar(x); };
+
+  const lista = () => {
+    d.innerHTML = `${topo(titulo)}<button type="button" class="amarelo" data-novo>+ Criar novo ${um}</button>
+    <input type="search" placeholder="Buscar no catálogo" aria-label="Buscar no catálogo"><div class="opcoes"></div>`;
+    const busca = d.querySelector('input'), opcoes = d.querySelector('.opcoes');
+    const desenhar = () => {
+      const q = semAcento(busca.value);
+      const achados = itens.filter(x => semAcento(`${x.descricao} ${x.detalhes} ${x.marca || ''}`).includes(q));
+      opcoes.innerHTML = achados.slice(0, 40).map((x, n) => `<button type="button" class="opcao" data-n="${n}"><b>${esc(x.descricao)}</b>
+        <span>${esc((x.detalhes || '').slice(0, 80))}</span><strong>${brl(x.preco)}</strong></button>`).join('')
+        + (achados.length > 40 ? `<p>Mostrando 40 de ${achados.length}. Digite para filtrar.</p>` : achados.length ? '' : '<p>Nada encontrado.</p>');
+      opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = () => escolher(achados[b.dataset.n]));
+    };
+    busca.oninput = desenhar;
+    d.querySelector('[data-novo]').onclick = () => novo(busca.value.trim());
+    ligarFechar(); desenhar();
+  };
+
+  const novo = nome => {
+    const campo = (k, r, extra = '') => `<label for="n-${k}">${r}</label><input id="n-${k}" name="${k}" ${extra}>`;
+    const dinheiro = 'type="number" step="0.01" min="0"';
+    d.innerHTML = `${topo('Novo ' + um)}<form>${campo('descricao', 'Descrição', `required value="${esc(nome)}"`)}
+    <label for="n-detalhes">Detalhes</label><textarea id="n-detalhes" name="detalhes" rows="3"></textarea>
+    ${campo('unidade', 'Unidade', 'value="un."')}${material ? campo('marca', 'Marca') + campo('custo', 'Custo (R$)', dinheiro) : ''}
+    ${campo('preco', 'Preço unitário (R$)', dinheiro + ' required')}${material ? campo('estoque', 'Quantidade em estoque', 'type="number" step="any" min="0"') : ''}
+    <div class="acoes"><button class="primario">Salvar e adicionar</button><button type="button" data-voltar>Voltar à lista</button></div></form>`;
+    ligarFechar();
+    d.querySelector('[data-voltar]').onclick = lista;
+    d.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const x = { id: novoId(), tipo, ...Object.fromEntries(new FormData(e.target)) };
+      x.descricao = x.descricao.trim();
+      if (!x.descricao) return avisar('Informe a descrição.');
+      const botao = d.querySelector('.primario'); botao.disabled = true;
+      try { await gravar('catalogo', x); } catch { botao.disabled = false; return avisar('Não foi possível salvar. Confira a internet.'); }
+      catalogo.push(x);
+      escolher(x);
+      avisar('Salvo no catálogo.');
+    };
+  };
+
+  lista();
+  d.showModal();
 }
 
 // Formulário simples usado por clientes, catálogo e dados da empresa
@@ -267,7 +338,7 @@ async function formCliente(id) {
     },
     excluir: existe && (() => apagar('clientes', id)),
     extra: historico.length ? `<h2>Pedidos deste cliente (${historico.length})</h2><div class="lista">${historico.map(p =>
-      `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}"><b>${numeroDe(p)}</b> ${diaBR(p.data)}<br>${esc(p.referencia)}<br><b>${brl(p.total)}</b></a>`).join('')}</div>` : '' });
+      `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}"><b>${numeroDe(p)}</b> ${seloPedido(p)}<br>${diaBR(p.data)}<br>${esc(p.referencia)}<br><b>${brl(p.total)}</b></a>`).join('')}</div>` : '' });
 }
 
 async function listaCatalogo(tipo) {

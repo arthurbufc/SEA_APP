@@ -230,6 +230,8 @@ function telaInicio() {
 async function rota() {
   if (!perfil) return;
   const [, pagina, id] = location.hash.split('/');
+  // Círculo de carregamento até a tela ficar pronta
+  app.innerHTML = '<div class="carregando" role="status"><i></i>Carregando...</div>';
   try {
     if (perfil.papel !== 'admin') await telaCliente();
     else if (pagina === 'usuarios') await telaUsuarios();
