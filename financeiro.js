@@ -62,6 +62,8 @@ function listaNotas(notas) {
   const filtros = { todas: 'Todas', vencida: 'Vencidas', vence: 'Vencem em 7 dias', aberto: 'Em aberto', paga: 'Pagas' };
   // Vencidas e "vencem em 7 dias" são avisos: mostram todos os meses
   const geral = () => finFiltro === 'vencida' || finFiltro === 'vence';
+  // Em aberto primeiro (vencimento mais antigo no topo); depois as pagas, das mais recentes às mais antigas
+  todas.sort((a,b) => !!a.p.pago_em - !!b.p.pago_em || (a.p.pago_em ? -1 : 1) * a.p.vencimento.localeCompare(b.p.vencimento));
   let visiveis = [];
   app.innerHTML = `<h1>Notas fiscais e boletos</h1>
   <div class="acoes"><a class="btn amarelo" href="#/financeiro/nova">+ Nova nota</a><button id="exportar">Exportar CSV</button></div>
@@ -90,7 +92,7 @@ function listaNotas(notas) {
     visiveis = (geral() ? achadas : doMes).filter(x => passa(x, finFiltro));
     $('#lista').innerHTML = visiveis.map((x,k) => `<section class="parcela ${x.s}">
       <b>${esc(x.n.cliente)}</b> <span class="status">${ROTULO[x.s]}</span>
-      <p>${x.n.contrato ? 'Contrato de manutenção' : 'Orçamento: ' + (esc(x.n.orcamento) || 'não informado')}<br>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
+      <p>${x.n.antiga ? 'Numeração antiga' : x.n.contrato ? 'Contrato de manutenção' : 'Orçamento: ' + (esc(x.n.orcamento) || 'não informado')}<br>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
       Vencimento: ${diaBR(x.p.vencimento)}${x.p.pago_em ? '<br>Pago em: ' + diaBR(x.p.pago_em) : ''}<br><b>${brl(x.p.valor)}</b></p>
       <div class="acoes"><button data-pagar="${k}" class="${x.p.pago_em ? '' : 'primario'}">${x.p.pago_em ? 'Desfazer pagamento' : 'Marcar como paga'}</button>
       <a class="btn" href="#/financeiro/${encodeURIComponent(x.n.id)}">Abrir nota</a></div></section>`).join('')
@@ -151,7 +153,7 @@ async function formNota(notas, existente) {
   desenhar();
   const ajustarContrato = () => {
     const c = $('#contrato').checked, campoOrc = $('#orcamento');
-    campoOrc.disabled = c; campoOrc.required = !c;
+    campoOrc.disabled = c; campoOrc.required = !c && !n.antiga;
     if (c) campoOrc.value = '';
   };
   ajustarContrato();
@@ -175,7 +177,7 @@ async function formNota(notas, existente) {
     const nova = { ...n, ...Object.fromEntries(new FormData(e.target)), parcelas };
     nova.cliente = nova.cliente.trim(); nova.numero = nova.numero.trim(); nova.contrato = $('#contrato').checked;
     nova.orcamento = nova.contrato ? '' : nova.orcamento.trim();
-    if (!nova.contrato && !nova.orcamento) return avisar('Informe o número do orçamento.');
+    if (!nova.contrato && !nova.antiga && !nova.orcamento) return avisar('Informe o número do orçamento.');
     nova.os_codigo = ordens.find(o => o.id === nova.os_id)?.codigo || '';
     if (!parcelas.length) return avisar('Toque em "Gerar parcelas" antes de salvar.');
     if (parcelas.reduce((t,p) => t + centavos(p.valor), 0) !== centavos(nova.valor))
