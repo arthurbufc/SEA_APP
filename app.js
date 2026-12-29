@@ -1,4 +1,4 @@
-const ETAPAS = ['Recebido','Em Orçamento','Aguardando Aprovação','Em Conserto','Equipamento em Teste','Pronto p/ Retirada/Entrega','Entregue','Retorno / Garantia'];
+const ETAPAS = ['Recebimento','Desmontagem/orçamento','Orçamento aprovado','Equipamento em conserto','Equipamento em teste','Pronto para retirada/entrega','Entregue','Retorno / Garantia'];
 const GARANTIA_DIAS = 90;
 let TODAS = [];
 const dia = v => new Date(v.slice(0,10) + 'T00:00');
@@ -24,8 +24,8 @@ const marca = o => sinal(o) ? `<span class="status ${sinal(o).startsWith('Dentro
 const DATAS = [
   ['data_recebimento','Recebimento',0],
   ['data_entrada_desmontagem_orcamento','Desmontagem/orçamento',1],
-  ['data_orcamento_pronto','Orçamento pronto',2],
-  ['data_orcamento_aprovado','Orçamento aprovado',3],
+  ['data_orcamento_pronto','Orçamento pronto',1],
+  ['data_orcamento_aprovado','Orçamento aprovado',2],
   ['data_entrada_conserto','Equipamento em conserto',3],
   ['data_conserto_pronto','Conserto pronto',3],
   ['data_entrada_teste','Equipamento em teste',4],
@@ -35,8 +35,8 @@ const DATAS = [
 // Linha do tempo: sem os marcos intermediários; a entrega só aparece quando registrada
 const linhaDoTempo = o => DATAS.filter(([c]) => !['data_orcamento_pronto','data_conserto_pronto'].includes(c) && (c !== 'data_entregue' || o[c]));
 // Datas preenchidas ao avançar PARA cada etapa
-const AO_AVANCAR = [[],['data_entrada_desmontagem_orcamento'],['data_orcamento_pronto'],
-  ['data_orcamento_aprovado','data_entrada_conserto'],['data_conserto_pronto','data_entrada_teste'],
+const AO_AVANCAR = [[],['data_entrada_desmontagem_orcamento'],['data_orcamento_pronto','data_orcamento_aprovado'],
+  ['data_entrada_conserto'],['data_conserto_pronto','data_entrada_teste'],
   ['data_pronta_retirada_entrega'],['data_entregue']];
 
 const $ = s => document.querySelector(s);
