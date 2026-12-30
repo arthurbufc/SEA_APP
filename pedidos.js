@@ -154,7 +154,7 @@ async function verPedido(id) {
   };
   $('#pdf').onclick = () => gerarPDF(p).catch(() => avisar('Não foi possível gerar o PDF.'));
   $('#excluir').onclick = async () => {
-    if (!confirm(`Excluir o pedido ${numeroDe(p)}?`)) return;
+    if (!await perguntar(`Excluir o pedido ${numeroDe(p)}?`)) return;
     try { await apagar('pedidos', p.id); await atualizarNasOS(p.id, null); location.hash = '#/comercial/pedidos'; } catch { avisar('Não foi possível excluir.'); }
   };
 }
@@ -251,8 +251,7 @@ async function montarPedido(id, copia) {
   app.innerHTML = `${voltar(antigo ? '#/comercial/pedido/' + encodeURIComponent(id) : '#/comercial', 'Cancelar')}
   <h1>Pedido n. <span id="titulo">${numeroDe(p)}</span></h1>
   <form id="fp">${campo('data', 'Data', 'date')}
-  <label for="cli">Cliente</label><input id="cli" list="lc" placeholder="Selecione ou digite um novo cliente" value="${esc(p.cliente_nome)}" autocomplete="off">
-  <datalist id="lc">${clientes.map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
+  <label for="cli">Cliente</label><input id="cli" placeholder="Digite o nome do cliente" value="${esc(p.cliente_nome)}" autocomplete="off">
   <div id="acesso"></div>
   ${campo('referencia', 'Referência')}
   <label>Ordem de serviço</label><div id="os-ligadas"></div>
@@ -315,6 +314,7 @@ async function montarPedido(id, copia) {
   };
   desenharAcesso();
   $('#cli').addEventListener('input', desenharAcesso);
+  sugerirClientes($('#cli'), clientes);
   const desenharOS = () => {
     $('#os-ligadas').innerHTML = ordens.filter(o => ligadas.has(o.id)).map(o => `<div class="rodape"><span><b>${esc(o.codigo)}</b> ${esc(o.cliente)}<br>${esc(o.tipo)} ${esc(o.modelo)}</span>
       <button type="button" class="perigo" data-tirar="${esc(o.id)}">Desvincular</button></div>`).join('') || '<p>Nenhuma OS vinculada.</p>';
@@ -389,9 +389,9 @@ function escolherOS(ordens, cliente, usar) {
     opcoes.innerHTML = achados.slice(0, 30).map((o, n) => `<button type="button" class="opcao" data-n="${n}"><b>${esc(o.codigo)} ${esc(o.cliente)}</b>
       <span>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? ' · ' + esc(o.local) : ''}</span>${o.orcamento_cliente ? `<span>Já tem o orçamento ${numeroDe(o.orcamento_cliente)}</span>` : ''}</button>`).join('')
       || '<p>Nenhuma OS encontrada. Apague a busca para ver todas.</p>';
-    opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = () => {
+    opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = async () => {
       const o = achados[b.dataset.n];
-      if (o.orcamento_cliente && !confirm(`Esta OS já tem o orçamento ${numeroDe(o.orcamento_cliente)}. Trocar por este?`)) return;
+      if (o.orcamento_cliente && !await perguntar(`Esta OS já tem o orçamento ${numeroDe(o.orcamento_cliente)}. Trocar por este?`)) return;
       d.close(); usar(o);
     });
   };
@@ -470,7 +470,7 @@ function formSimples({ titulo, retorno, campos, dados, salvar, excluir, extra = 
     catch { avisar('Não foi possível salvar. Confira a internet.'); }
   };
   if (excluir) app.querySelector('form .perigo').onclick = async () => {
-    if (!confirm('Excluir este cadastro?')) return;
+    if (!await perguntar('Excluir este cadastro?')) return;
     try { await excluir(); location.hash = retorno; } catch { avisar('Não foi possível excluir.'); }
   };
 }
@@ -552,7 +552,7 @@ async function campoAssinatura() {
     } catch { avisar('Não foi possível ler essa imagem.'); }
   };
   const remover = area.querySelector('.perigo');
-  if (remover) remover.onclick = () => confirm('Remover a assinatura?') && guardar('', 'Assinatura removida.');
+  if (remover) remover.onclick = async () => await perguntar('Remover a assinatura?') && guardar('', 'Assinatura removida.');
 }
 
 function telaImportar() {
@@ -564,7 +564,7 @@ function telaImportar() {
     try {
       const d = JSON.parse(await e.target.files[0].text());
       if (!d.pedidos || !d.clientes || !d.catalogo) throw new Error('Este não é o arquivo agenda-boa.json.');
-      if (!confirm(`Importar ${d.clientes.length} clientes, ${d.pedidos.length} pedidos e ${d.catalogo.length} itens de catálogo?`)) return;
+      if (!await perguntar(`Importar ${d.clientes.length} clientes, ${d.pedidos.length} pedidos e ${d.catalogo.length} itens de catálogo?`)) return;
       for (const t of ['clientes', 'catalogo', 'pedidos', 'ajustes']) {
         const l = d[t] || [];
         for (let i = 0; i < l.length; i += 100) {

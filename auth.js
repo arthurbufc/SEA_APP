@@ -59,7 +59,7 @@ function ligarAprovar(orcamentos) {
   ligarReprovar(orcamentos);
   app.querySelectorAll('[data-aprovar]').forEach(b => b.onclick = async () => {
     const q = orcamentos.find(x => x.id === b.dataset.aprovar);
-    if (!confirm(`Aprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
+    if (!await perguntar(`Aprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
     b.disabled = true;
     const { error } = await sb.rpc('aprovar_orcamento', { p_id: q.id, p_total: q.total });
     if (error) { b.disabled = false; return avisar(error.code === 'P0001' ? error.message : 'Não foi possível aprovar. Confira a internet e tente de novo.'); }
@@ -70,7 +70,7 @@ function ligarAprovar(orcamentos) {
 function ligarReprovar(orcamentos) {
   app.querySelectorAll('[data-reprovar]').forEach(b => b.onclick = async () => {
     const q = orcamentos.find(x => x.id === b.dataset.reprovar);
-    if (!confirm(`Reprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
+    if (!await perguntar(`Reprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
     b.disabled = true;
     const { error } = await sb.rpc('reprovar_orcamento', { p_id: q.id });
     if (error) { b.disabled = false; return avisar(error.code === 'P0001' ? error.message : 'Não foi possível reprovar. Confira a internet e tente de novo.'); }
@@ -160,7 +160,7 @@ async function telaUsuarios() {
   };
   app.querySelectorAll('[data-id]').forEach(f => {
     f.onsubmit = e => { e.preventDefault(); agir({ acao: 'senha', id: f.dataset.id, senha: f.querySelector('input').value }, 'Senha alterada.'); };
-    f.querySelector('.perigo').onclick = () => confirm('Excluir este acesso? As OS continuam salvas.') && agir({ acao: 'excluir', id: f.dataset.id }, 'Acesso excluído.');
+    f.querySelector('.perigo').onclick = async () => await perguntar('Excluir este acesso? As OS continuam salvas.') && agir({ acao: 'excluir', id: f.dataset.id }, 'Acesso excluído.');
   });
 }
 entrar();

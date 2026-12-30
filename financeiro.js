@@ -122,7 +122,7 @@ function listaNotas(notas) {
       cobrar(visiveis[+b.dataset.cobrar].n.cliente, notas, desenhar).catch(() => avisar('Não foi possível abrir a cobrança.')));
     app.querySelectorAll('[data-pagar]').forEach(b => b.onclick = async () => {
       const { n, p } = visiveis[+b.dataset.pagar];
-      if (p.pago_em && !confirm('Desfazer o pagamento desta parcela?')) return;
+      if (p.pago_em && !await perguntar('Desfazer o pagamento desta parcela?')) return;
       const antes = p.pago_em;
       p.pago_em = antes ? '' : hoje();
       try { await DB.salvarNota(n); listaNotas(notas); }
@@ -189,11 +189,11 @@ async function formNota(notas, existente) {
     if (o.numero_nota_fiscal) $('#numero').value = o.numero_nota_fiscal;
     if (o.valor_orcamento !== '') $('#valor').value = o.valor_orcamento;
   };
-  $('#gerar').onclick = () => {
+  $('#gerar').onclick = async () => {
     const total = $('#valor').value, qtd = Number($('#qtd').value), primeiro = $('#primeiro').value;
     if (!(centavos(total) > 0) || !Number.isInteger(qtd) || qtd < 1 || qtd > 60 || !primeiro || centavos(total) < qtd)
       return avisar('Informe o valor total, de 1 a 60 parcelas e o primeiro vencimento.');
-    if (parcelas.some(p => p.pago_em || p.boleto) && !confirm('Gerar de novo apaga pagamentos e números de boleto. Continuar?')) return;
+    if (parcelas.some(p => p.pago_em || p.boleto) && !await perguntar('Gerar de novo apaga pagamentos e números de boleto. Continuar?')) return;
     parcelas = gerarParcelas(total, qtd, primeiro); desenhar();
   };
   app.querySelector('form').onsubmit = async e => {
@@ -228,7 +228,7 @@ async function formNota(notas, existente) {
     location.hash = '#/financeiro';
   };
   if (existente) $('#apagar').onclick = async () => {
-    if (!confirm(`Excluir a nota ${n.numero} e todas as parcelas?`)) return;
+    if (!await perguntar(`Excluir a nota ${n.numero} e todas as parcelas?`)) return;
     try { await DB.excluirNota(n.id); location.hash = '#/financeiro'; } catch { avisar('Não foi possível excluir.'); }
   };
 }

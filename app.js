@@ -124,6 +124,7 @@ async function formulario(id, origemId) {
   if (origem) os.os_origem_id = origem.id;
   if (!os) return location.hash = '#/equipamentos';
   let fotos = [...os.fotos];
+  const cadastros = await ler('clientes').catch(() => []);
   const campo = (c, r, extra='') => `<label for="${c}">${r}</label><input id="${c}" name="${c}" value="${esc(os[c])}" ${extra}>`;
   app.innerHTML = `<h1>${id?'Editar':'Nova'} OS</h1><form>
   ${campo('codigo','Código da OS','required')}${campo('cliente','Nome do cliente','required')}
@@ -160,6 +161,19 @@ async function formulario(id, origemId) {
   };
   liberar();
   app.querySelector('form').oninput = liberar;
+  // Sugestões: clientes cadastrados e nomes já usados em outras OS. Ao escolher, completa telefone e acesso
+  const nomes = new Set(cadastros.map(c => semAcento(c.nome)));
+  const sugestoes = [...cadastros];
+  for (const o of lista) if (o.cliente && !nomes.has(semAcento(o.cliente))) { nomes.add(semAcento(o.cliente)); sugestoes.push({ nome: o.cliente }); }
+  let posto = {}; // o que foi preenchido sozinho pode ser trocado ao escolher outro cliente
+  sugerirClientes($('#cliente'), sugestoes, c => {
+    const anterior = [...lista].reverse().find(o => semAcento(o.cliente) === semAcento(c.nome));
+    for (const [id, valor] of [['telefone', c.telefones?.[0] || anterior?.telefone || ''], ['cliente_id', c.usuario_id || anterior?.cliente_id || '']]) {
+      const el = $('#' + id);
+      if (el.value && el.value !== posto[id]) continue;
+      el.value = valor; posto[id] = el.value;
+    }
+  });
   app.querySelectorAll('[data-agora]').forEach(b => b.onclick = () => { $('#'+b.dataset.agora).value = agora(); liberar(); });
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
@@ -209,19 +223,19 @@ async function detalhe(id) {
   };
   if (e<6) $('#avancar').onclick = async () => {
     if (e === 1 && os.valor_orcamento === '') { avisar('Informe o valor do orçamento antes de avançar.'); location.hash = '#/editar/' + encodeURIComponent(id); return; }
-    if (!confirm(`Mover para "${ETAPAS[e+1]}"?`)) return;
+    if (!await perguntar(`Mover para "${ETAPAS[e+1]}"?`)) return;
     AO_AVANCAR[e+1].forEach(c => os[c] ||= agora());
     if (await salvar(os)) detalhe(id);
   };
   if ($('#vincular')) $('#vincular').onclick = () => escolherOrcamento(os).catch(() => avisar('Não foi possível abrir os orçamentos.'));
   if ($('#desvincular')) $('#desvincular').onclick = async () => {
-    if (!confirm('Tirar este orçamento da tela do cliente?')) return;
+    if (!await perguntar('Tirar este orçamento da tela do cliente?')) return;
     os.orcamento_cliente = null;
     if (await salvar(os)) detalhe(id);
   };
   $('#excluir').onclick = async () => {
     if (retornos(os).length) return avisar('Esta OS tem retornos vinculados. Exclua ou desvincule os retornos antes.');
-    if (!confirm(`Excluir ${os.codigo} definitivamente?`)) return;
+    if (!await perguntar(`Excluir ${os.codigo} definitivamente?`)) return;
     try { await DB.excluir(id); location.hash = '#/equipamentos'; } catch { avisar('Não foi possível excluir. Confira a internet.'); }
   };
 }
@@ -322,7 +336,7 @@ function blocoBackup() {
     try {
       const copia = JSON.parse(await arquivo.text());
       if (copia.tipo !== 'backup-sea' || !TABELAS.every(t => Array.isArray(copia[t]))) return info.textContent = 'Este arquivo não é um backup completo do app.';
-      if (!confirm(`Restaurar o backup de ${diaBR(copia.data.slice(0, 10))}? O que foi alterado depois dele volta a ficar como estava. O que foi criado depois não é apagado.`)) return;
+      if (!await perguntar(`Restaurar o backup de ${diaBR(copia.data.slice(0, 10))}? O que foi alterado depois dele volta a ficar como estava. O que foi criado depois não é apagado.`)) return;
       for (const t of TABELAS) for (let i = 0; i < copia[t].length; i += 100) {
         info.textContent = `Restaurando ${t}: ${Math.min(i + 100, copia[t].length)} de ${copia[t].length}...`;
         ok(await sb.from(t).upsert(copia[t].slice(i, i + 100)));
@@ -355,4 +369,52 @@ async function avisoAprovados() {
   if (!cartao) return;
   if (sim.length) cartao.insertAdjacentHTML('beforeend', `<span class="aprovado">${sim.length} aprovado(s) pelo cliente</span>`);
   if (nao.length) cartao.insertAdjacentHTML('beforeend', `<span class="reprovado">${nao.length} reprovado(s) pelo cliente</span>`);
+}
+
+// Lista de clientes logo abaixo do campo, enquanto digita (a sugestão nativa fica escondida no teclado do celular)
+function sugerirClientes(campo, clientes, escolher) {
+  const caixa = document.createElement('div');
+  caixa.className = 'sugestoes';
+  campo.after(caixa);
+  campo.autocomplete = 'off';
+  const nomes = [...clientes].filter(c => c.nome).sort((a,b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const fechar = () => caixa.innerHTML = '';
+  let escolhendo = false;
+  const mostrar = () => {
+    if (escolhendo) return;
+    const q = semAcento(campo.value);
+    // Quem começa com o texto digitado aparece primeiro
+    const achados = q ? nomes.filter(c => semAcento(c.nome).includes(q) && semAcento(c.nome) !== q)
+      .sort((a,b) => semAcento(b.nome).startsWith(q) - semAcento(a.nome).startsWith(q)).slice(0, 8) : [];
+    caixa.innerHTML = achados.map((c,i) => `<button type="button" data-i="${i}">${esc(c.nome)}</button>`).join('');
+    caixa.querySelectorAll('button').forEach(b => {
+      b.onmousedown = e => e.preventDefault(); // mantém o campo ativo até o toque terminar
+      b.onclick = () => {
+        const c = achados[b.dataset.i];
+        campo.value = c.nome;
+        escolhendo = true; campo.dispatchEvent(new Event('input', { bubbles: true })); escolhendo = false;
+        fechar(); campo.blur();
+        escolher?.(c);
+      };
+    });
+  };
+  campo.addEventListener('input', mostrar);
+  // Sobe o campo para a lista caber acima do teclado
+  campo.addEventListener('focus', () => { campo.scrollIntoView({ block: 'start' }); mostrar(); });
+  campo.addEventListener('blur', () => setTimeout(fechar, 200));
+}
+
+// Pergunta de confirmação sem o título com o endereço do site, que o confirm() do navegador mostra
+function perguntar(texto) {
+  return new Promise(responder => {
+    const d = document.createElement('dialog');
+    d.className = 'pergunta';
+    d.innerHTML = `<p>${esc(texto)}</p><div><button type="button" value="nao">Cancelar</button><button type="button" class="primario" value="sim">OK</button></div>`;
+    document.body.append(d);
+    const sair = () => d.close();
+    addEventListener('hashchange', sair);
+    d.querySelectorAll('button').forEach(b => b.onclick = () => d.close(b.value));
+    d.onclose = () => { removeEventListener('hashchange', sair); d.remove(); responder(d.returnValue === 'sim'); };
+    d.showModal();
+  });
 }
