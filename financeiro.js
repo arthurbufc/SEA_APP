@@ -154,7 +154,7 @@ async function formNota(notas, existente) {
   app.innerHTML = `<h1>${existente ? 'Editar' : 'Nova'} nota</h1><form>
   <label for="os_id">OS do equipamento (opcional)</label><select id="os_id" name="os_id"><option value="">Sem vínculo</option>${ordens.map(o => `<option value="${esc(o.id)}" ${o.id===n.os_id?'selected':''}>${esc(o.codigo)} - ${esc(o.cliente)} - ${esc(o.modelo)}</option>`).join('')}</select>
   ${campo('cliente','Cliente','required')}${campo('numero','Número da nota fiscal','required')}<label class="marcar"><input type="checkbox" id="contrato" ${n.contrato?'checked':''}> Contrato de manutenção mensal (sem orçamento)</label>
-  ${campo('orcamento','Número do orçamento','required')}
+  ${campo('orcamento','Número do orçamento (ex.: 446-2026)','required placeholder="446-2026" autocomplete="off"')}
   ${campo('emissao','Data de emissão','type="date" required')}
   ${campo('valor','Valor total (R$)','type="number" min="0.01" step="0.01" inputmode="decimal" required')}
   <label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="2">${esc(n.observacoes)}</textarea>
@@ -202,6 +202,9 @@ async function formNota(notas, existente) {
     nova.cliente = nova.cliente.trim(); nova.numero = nova.numero.trim(); nova.contrato = $('#contrato').checked;
     nova.orcamento = nova.contrato ? '' : nova.orcamento.trim();
     if (!nova.contrato && !nova.antiga && !nova.orcamento) return avisar('Informe o número do orçamento.');
+    // Só o formato 446-2026; notas já gravadas de outro jeito continuam podendo ser editadas
+    if (nova.orcamento && nova.orcamento !== n.orcamento && !/^\d+-20\d{2}$/.test(nova.orcamento))
+      return avisar('Escreva o número do orçamento com o ano, assim: 446-2026.');
     nova.os_codigo = ordens.find(o => o.id === nova.os_id)?.codigo || '';
     if (!parcelas.length) return avisar('Toque em "Gerar parcelas" antes de salvar.');
     if (parcelas.reduce((t,p) => t + centavos(p.valor), 0) !== centavos(nova.valor))
@@ -209,7 +212,13 @@ async function formNota(notas, existente) {
     if (notas.some(x => x.id !== nova.id && x.numero.toLowerCase() === nova.numero.toLowerCase()))
       return avisar('Já existe uma nota com esse número.');
     try { await DB.salvarNota(nova); } catch { return avisar('Não foi possível salvar. Confira a internet.'); }
-    avisar('Nota salva.');
+    // Nota nova (ou orçamento trocado) com valor em aberto: o pedido passa para "Aguardando pagamento"
+    let recado = '';
+    if (!nova.antiga && nova.orcamento && nova.orcamento !== n.orcamento && parcelas.some(p => !p.pago_em)) {
+      try { recado = await aguardarPagamento(nova.orcamento); }
+      catch { recado = 'Não consegui atualizar a situação do pedido.'; }
+    }
+    avisar(`Nota salva. ${recado}`.trim());
     // Preenche a NF na OS vinculada, se ela ainda não tiver
     const os = ordens.find(o => o.id === nova.os_id);
     if (os && !os.numero_nota_fiscal) {

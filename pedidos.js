@@ -107,7 +107,7 @@ const resumoValores = p => `<div class="soma">${[['Serviços', somaItens(p.servi
   ['Desconto', -p.desconto], ['Taxa de entrega', +p.entrega], ['Outras taxas', +p.outras]].filter(x => x[1])
   .map(([r, v]) => `<div><span>${r}</span><span>${brl(v)}</span></div>`).join('')}<div class="final"><span>Total</span><span>${brl(p.total)}</span></div></div>`;
 const bloco = (titulo, texto) => texto?.trim() ? `<h2>${titulo}</h2><p>${linhas(texto)}</p>` : '';
-const basicas = p => [['Validade do orçamento', p.validade], ['Prazo de execução', p.prazo], ['Equipamento', p.equipamento], ['Observações', p.observacoes]]
+const basicas = p => [['Validade do orçamento', p.validade], ['Prazo de execução', p.prazo], ['Equipamento / Serviço', p.equipamento], ['Observações', p.observacoes]]
   .filter(x => x[1]?.trim()).map(([r, v]) => `<p><b>${r}</b><br>${linhas(v)}</p>`).join('');
 
 // Busca a versão atual de um pedido: o cliente pode ter aprovado depois que a lista foi carregada
@@ -142,6 +142,16 @@ async function verPedido(id) {
     if (!confirm(`Excluir o pedido ${numeroDe(p)}?`)) return;
     try { await apagar('pedidos', p.id); await atualizarNasOS(p.id, null); location.hash = '#/comercial/pedidos'; } catch { avisar('Não foi possível excluir.'); }
   };
+}
+
+// Chamado pelo financeiro: acha o pedido pelo número escrito na nota, no formato 446-2026
+async function aguardarPagamento(numero) {
+  delete memoria.pedidos; // busca de novo, para não desfazer uma aprovação recém-feita
+  const p = (await ler('pedidos')).find(x => numeroDe(x) === numero);
+  if (!p) return `Não achei o orçamento ${numero} nos pedidos.`;
+  if (!['pending', 'awaitingApproval', 'sent', 'approved', 'inProgress'].includes(p.status)) return `Pedido ${numero} continua como ${SITUACOES[p.status]}.`;
+  await gravar('pedidos', { ...p, status: 'awaitingPayment' });
+  return `Pedido ${numero} (${p.cliente_nome}) agora está Aguardando pagamento.`;
 }
 
 // Informações adicionais padrão dos orçamentos novos
@@ -206,6 +216,7 @@ async function gerarPDF(p) {
 
 async function montarPedido(id, copia) {
   const [pedidos, clientes, catalogo, e, ordens] = await Promise.all([ler('pedidos'), ler('clientes'), ler('catalogo'), empresa(), DB.listar()]);
+  const usuarios = (await DB.usuarios()).filter(u => u.papel === 'cliente');
   if (id) await atualizarPedido(id);
   const antigo = id && pedidos.find(x => x.id === id);
   const hojeISO = hoje(), ano = +hojeISO.slice(0, 4);
@@ -227,10 +238,11 @@ async function montarPedido(id, copia) {
   <form id="fp">${campo('data', 'Data', 'date')}
   <label for="cli">Cliente</label><input id="cli" list="lc" placeholder="Selecione ou digite um novo cliente" value="${esc(p.cliente_nome)}" autocomplete="off">
   <datalist id="lc">${clientes.map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
+  <div id="acesso"></div>
   ${campo('referencia', 'Referência')}
   <label>Ordem de serviço</label><div id="os-ligadas"></div>
   <div class="acoes"><button type="button" id="add-os">+ Vincular a uma OS</button></div>
-  ${secao('Informações básicas', campo('validade', 'Validade do orçamento') + campo('prazo', 'Prazo de execução') + area('equipamento', 'Equipamento', 2) + area('observacoes', 'Observações', 2))}
+  ${secao('Informações básicas', campo('validade', 'Validade do orçamento') + campo('prazo', 'Prazo de execução') + area('equipamento', 'Equipamento / Serviço', 2) + area('observacoes', 'Observações', 2))}
   ${secao('Pedido', `${Object.entries(GRUPOS).map(([tipo, [k, t, um]]) => `<h2>${t}</h2><div id="${k}"></div>
     <datalist id="cat-${tipo}">${catalogo.filter(c => c.tipo === tipo).map(c => `<option value="${esc(c.descricao)}">${brl(c.preco)} ${esc((c.detalhes || '').slice(0, 60))}</option>`).join('')}</datalist>
     <div class="acoes"><button type="button" data-add="${tipo}">+ Adicionar ${um}</button></div>`).join('')}
@@ -271,6 +283,23 @@ async function montarPedido(id, copia) {
   };
   Object.keys(GRUPOS).forEach(desenhar);
   somar();
+  // Acesso do cliente escolhido: ele vê e aprova os orçamentos ligados ao cadastro dele
+  const cadastro = () => clientes.find(x => semAcento(x.nome) === semAcento($('#cli').value.trim()));
+  let mostrado;
+  const desenharAcesso = () => {
+    const nome = $('#cli').value.trim(), atual = usuarios.find(u => u.id === cadastro()?.usuario_id);
+    const chave = nome ? atual?.id || 'sem' : '';
+    if (chave === mostrado) return; // não apaga o que já foi digitado
+    mostrado = chave;
+    $('#acesso').innerHTML = !nome ? '' : atual ? `<p><b>Acesso do cliente:</b> usuário ${esc(paraLogin(atual.email))}. Ele verá este orçamento quando você salvar.</p>`
+      : `<label for="acesso-u">Acesso do cliente ao aplicativo</label><select id="acesso-u"><option value="">Sem acesso</option><option value="novo">Criar login para este cliente</option>${usuarios.map(u => `<option value="${esc(u.id)}">Usar o login ${esc(paraLogin(u.email))} (${esc(u.nome)})</option>`).join('')}</select>
+      <div id="novo-login" hidden><label for="acesso-nome">Nome de usuário</label><input id="acesso-nome" autocapitalize="none" spellcheck="false" autocomplete="off" placeholder="ex.: condominio.solar">
+      <label for="acesso-senha">Senha inicial (mínimo 8 caracteres)</label><input id="acesso-senha" autocomplete="off"></div>`;
+    const escolha = $('#acesso-u');
+    if (escolha) escolha.onchange = () => { $('#novo-login').hidden = escolha.value !== 'novo'; };
+  };
+  desenharAcesso();
+  $('#cli').addEventListener('input', desenharAcesso);
   const desenharOS = () => {
     $('#os-ligadas').innerHTML = ordens.filter(o => ligadas.has(o.id)).map(o => `<div class="rodape"><span><b>${esc(o.codigo)}</b> ${esc(o.cliente)}<br>${esc(o.tipo)} ${esc(o.modelo)}</span>
       <button type="button" class="perigo" data-tirar="${esc(o.id)}">Desvincular</button></div>`).join('') || '<p>Nenhuma OS vinculada.</p>';
@@ -293,15 +322,33 @@ async function montarPedido(id, copia) {
     ev.preventDefault();
     const nome = $('#cli').value.trim();
     if (!nome) return avisar('Informe o cliente.');
+    let acesso = $('#acesso-u')?.value || '';
+    const usuario = acesso === 'novo' ? $('#acesso-nome').value.trim().toLowerCase() : '';
+    const senha = acesso === 'novo' ? $('#acesso-senha').value : '';
+    if (acesso === 'novo') {
+      if (!/^[a-z0-9](?:[a-z0-9_-]|\.(?=[a-z0-9_-])){2,29}$/.test(usuario)) return avisar('No nome de usuário, use de 3 a 30 letras sem acento, números, ponto, hífen ou _. Sem espaços.');
+      if (senha.length < 8) return avisar('A senha precisa de pelo menos 8 caracteres.');
+    }
     const botao = $('.fixo button'); botao.disabled = true;
     try {
-      let c = clientes.find(x => semAcento(x.nome) === semAcento(nome));
-      if (!c) await gravar('clientes', c = { id: novoId(), nome, tipo: 'pj', telefones: [] });
+      if (acesso === 'novo') {
+        try {
+          await DB.gerirUsuario({ acao: 'criar', nome, email: paraEmail(usuario), senha });
+          const criado = (await DB.usuarios()).find(u => u.email.toLowerCase() === paraEmail(usuario));
+          if (!criado) throw new Error('login não encontrado');
+          usuarios.push(criado); acesso = criado.id;
+        } catch (err) { botao.disabled = false; return avisar('Não foi possível criar o login: ' + err.message); }
+      }
+      let c = cadastro();
+      if (!c) await gravar('clientes', c = { id: novoId(), nome, tipo: 'pj', telefones: [], usuario_id: acesso });
+      else if (acesso) await gravar('clientes', Object.assign(c, { usuario_id: acesso }));
+      if (!clientes.includes(c)) clientes.push(c);
+      if (acesso && $('#acesso-u')) $('#acesso-u').add(new Option(c.nome, acesso, true, true)); // se o pedido falhar, não recria o login
       p.cliente_id = c.id; p.cliente_nome = c.nome; p.ano = +p.data.slice(0, 4) || ano;
       p.meios = [...app.querySelectorAll('.marcas input:checked')].map(x => x.value);
       p.total = totalPedido(p);
       await gravar('pedidos', p);
-      const ok = await gravarNasOS(p, ligadas, antes.filter(x => !ligadas.has(x)));
+      const ok = await gravarNasOS(p, ligadas, antes.filter(x => !ligadas.has(x)), c.usuario_id);
       avisar(ok ? 'Pedido salvo.' : 'Pedido salvo, mas a ordem de serviço não foi atualizada. Abra o pedido e salve de novo.');
       location.hash = '#/comercial/pedido/' + encodeURIComponent(p.id);
     } catch { botao.disabled = false; avisar('Não foi possível salvar. Confira a internet.'); }
@@ -540,10 +587,10 @@ function ligarNaOS(os, p) {
   }
 }
 // Grava os vínculos escolhidos na tela do pedido
-async function gravarNasOS(p, ligadas, desligadas) {
+async function gravarNasOS(p, ligadas, desligadas, usuario) {
   try {
     for (const os of await DB.listar()) {
-      if (ligadas.has(os.id)) ligarNaOS(os, p);
+      if (ligadas.has(os.id)) { ligarNaOS(os, p); os.cliente_id ||= usuario || ''; } // o cliente também passa a ver a OS
       else if (desligadas.includes(os.id) && os.orcamento_cliente?.pedido_id === p.id) os.orcamento_cliente = null;
       else continue;
       await DB.salvar(os);

@@ -341,7 +341,7 @@ function orcamentoCliente(q) {
   const taxas = [['Desconto', -q.desconto], ['Taxa de entrega', +q.entrega], ['Outras taxas', +q.outras]].filter(x => x[1]);
   return `<details class="orcamento"><summary>Ver orçamento ${esc(q.numero)}-${esc(q.ano)} (${brl(q.total)})</summary>
   <p>${diaBR(q.data)}${q.referencia ? '<br>' + esc(q.referencia) : ''}</p>
-  ${texto('Validade', q.validade)}${texto('Prazo de execução', q.prazo)}${texto('Equipamento', q.equipamento)}${texto('Observações', q.observacoes)}
+  ${texto('Validade', q.validade)}${texto('Prazo de execução', q.prazo)}${texto('Equipamento / Serviço', q.equipamento)}${texto('Observações', q.observacoes)}
   ${tabela('Serviços', q.servicos)}${tabela('Materiais', q.materiais)}
   <div class="soma">${taxas.map(([r,v]) => `<div><span>${r}</span><span>${brl(v)}</span></div>`).join('')}<div class="final"><span>Total</span><span>${brl(q.total)}</span></div></div>
   ${texto('Condições de pagamento', q.condicoes)}${texto('Meios de pagamento', q.meios.join(', '))}${texto('Garantia', [q.garantia, q.garantia_texto].filter(Boolean).join('\n'))}${texto('Informações adicionais', q.info)}</details>`;
