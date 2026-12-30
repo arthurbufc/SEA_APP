@@ -215,11 +215,17 @@ async function detalhe(id) {
 }
 
 let perfil = null;
+const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const ICONES = {
+  notas: 'M6 2h12v20l-3-2-3 2-3-2-3 2V2zM9 7h6M9 11h6M9 15h4',
+  equipamentos: 'M14.7 6.3a4 4 0 0 0 5 5L11 20a2.8 2.8 0 0 1-4-4l8.7-8.7M14.7 6.3a4 4 0 0 1 5-3l-2.5 2.5 1 2.5 2.5 1 2.5-2.5',
+  pedidos: 'M9 4H5v18h14V4h-4M9 2h6v4H9zM8 12h8M8 16h8'
+};
 function telaInicio() {
-  app.innerHTML = `<h1>Início</h1><div class="modulos">
-  <a class="modulo" href="#/financeiro"><b>Controle de notas fiscais e boletos</b><span id="resumo-fin">A receber</span></a>
-  <a class="modulo" href="#/equipamentos"><b>Controle de equipamentos</b><span>Ordens de serviço</span></a>
-  <a class="modulo" href="#/comercial"><b>Pedidos e orçamentos</b><span>Serviços, materiais e clientes</span></a></div>`;
+  app.innerHTML = `<h1>Início</h1><div class="modulos inicio">
+  <a class="modulo" href="#/financeiro">${icone(ICONES.notas)}<b>Controle de notas fiscais e boletos</b><span id="resumo-fin">A receber</span></a>
+  <a class="modulo" href="#/equipamentos">${icone(ICONES.equipamentos)}<b>Controle de equipamentos</b><span>Ordens de serviço</span></a>
+  <a class="modulo" href="#/comercial">${icone(ICONES.pedidos)}<b>Pedidos e orçamentos</b><span>Serviços, materiais e clientes</span></a></div>`;
   // Aviso de vencimentos no cartão do financeiro
   DB.notas().then(notas => {
     const s = parcelasDe(notas), v = s.filter(x => x.s === 'vencida').length, p = s.filter(x => x.s === 'vence').length;
@@ -230,6 +236,8 @@ function telaInicio() {
 async function rota() {
   if (!perfil) return;
   const [, pagina, id] = location.hash.split('/');
+  // Para o administrador, a barra de botões só aparece na área de equipamentos (clientes mantêm o Sair)
+  $('nav').hidden = perfil.papel === 'admin' && !['equipamentos','os','nova','editar','retorno','usuarios'].includes(pagina);
   // Círculo de carregamento até a tela ficar pronta
   app.innerHTML = '<div class="carregando" role="status"><i></i>Carregando...</div>';
   try {
