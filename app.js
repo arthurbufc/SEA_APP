@@ -233,12 +233,27 @@ function telaInicio() {
     if (alvo && (v || p)) alvo.innerHTML = `<b class="alerta">${v} vencida(s), ${p} a vencer em 7 dias</b>`;
   }).catch(() => {});
 }
+// Botão de retorno das telas fora de Pedidos (essas já têm o próprio)
+const retorno = document.createElement('div');
+retorno.id = 'retorno';
+app.before(retorno);
+function botaoVoltar(pagina, id) {
+  const admin = perfil.papel === 'admin';
+  const destino = !admin ? null
+    : ['equipamentos', 'comercial'].includes(pagina) && !(pagina === 'comercial' && id) ? '#/'
+    : pagina === 'financeiro' ? (id ? '#/financeiro' : '#/')
+    : ['usuarios', 'nova', 'os'].includes(pagina) ? '#/equipamentos'
+    : ['editar', 'retorno'].includes(pagina) ? '#/os/' + id
+    : null;
+  retorno.innerHTML = destino ? `<a class="btn voltar" href="${esc(destino)}">‹ Voltar</a>` : '';
+}
 async function rota() {
   if (!perfil) return;
   const [, pagina, id] = location.hash.split('/');
   // Para o administrador, a barra de botões só aparece na área de equipamentos (clientes mantêm o Sair)
   $('nav').hidden = perfil.papel === 'admin' && !['equipamentos','os','nova','editar','retorno','usuarios'].includes(pagina);
   // Círculo de carregamento até a tela ficar pronta
+  botaoVoltar(pagina, id);
   app.innerHTML = '<div class="carregando" role="status"><i></i>Carregando...</div>';
   try {
     if (perfil.papel !== 'admin') await telaCliente();

@@ -34,7 +34,7 @@ const somaItens = l => l.reduce((t, i) => t + centavos(i.total), 0);
 const totalPedido = p => (somaItens(p.servicos) + somaItens(p.materiais) - centavos(p.desconto || 0)
   + centavos(p.entrega || 0) + centavos(p.outras || 0)) / 100;
 const linhas = t => esc(t).replace(/\n/g, '<br>');
-const voltar = (h, t = 'Voltar') => `<p><a href="${h}">‹ ${t}</a></p>`;
+const voltar = (h, t = 'Voltar') => `<p><a class="btn voltar" href="${h}">‹ ${t}</a></p>`;
 
 async function telaComercial() {
   const [, , tela, arg] = location.hash.split('/');

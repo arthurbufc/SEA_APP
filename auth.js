@@ -6,6 +6,7 @@ const paraLogin = e => String(e).replace(DOMINIO, '');
 function telaLogin() {
   $('nav').hidden = true;
   $('#sair').hidden = true;
+  $('#retorno')?.replaceChildren();
   app.innerHTML = `<h1>Entrar</h1><form><label for="email">Usuário ou e-mail</label><input id="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required>
   <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a SEA Soluções Engenharia.</p>`;
