@@ -90,7 +90,9 @@ details.grafico{margin:12px 0}
 .fixo{position:sticky;bottom:0;background:var(--fundo);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}.fixo button{width:100%}
 #impressao{display:none}
 @media print{
-  @page{size:A4;margin:12mm}
+  /* Sem margem de página, o navegador não imprime data, título nem endereço do site */
+  @page{size:A4;margin:0}
+  .folha{width:100%;border-collapse:collapse}.folha>thead>tr>td,.folha>tfoot>tr>td{height:12mm;padding:0}.folha>tbody>tr>td{padding:0 12mm}
   body{background:#fff;font-size:10.5pt;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body>*{display:none!important}body>#impressao{display:block!important}
   #impressao .topo{display:flex;gap:12px;align-items:flex-start}#impressao .topo img{width:170px}#impressao .topo>div{flex:1}#impressao .topo>div:last-child{text-align:right}

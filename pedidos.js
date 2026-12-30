@@ -135,7 +135,8 @@ async function gerarPDF(p) {
   const e = await empresa(), c = (await ler('clientes')).find(x => x.id === p.cliente_id) || { nome: p.cliente_nome, telefones: [] };
   const endereco = [[c.rua, c.numero].filter(Boolean).join(', '), c.complemento, [c.bairro, c.cidade].filter(Boolean).join(', '), c.cep && 'CEP ' + c.cep];
   const lista = l => l.filter(Boolean).map(esc).join('<br>');
-  $('#impressao').innerHTML = `
+  // A tabela repete um espaço no alto e no pé de cada página, já que a folha é impressa sem margem
+  $('#impressao').innerHTML = `<table class="folha"><thead><tr><td></td></tr></thead><tbody><tr><td>
   <div class="topo"><img src="logo.png" alt=""><div><h3>${esc(e.nome)}</h3>${lista([e.razao, e.cnpj && 'CNPJ: ' + e.cnpj, ...(e.endereco || '').split('\n')])}</div>
     <div>${diaBR(p.data)}<br>${lista([e.email, e.telefones, e.instagram])}</div></div>
   <div class="faixa"><b>Orçamento ${numeroDe(p)}</b><br>${esc(p.referencia)}</div>
@@ -145,7 +146,8 @@ async function gerarPDF(p) {
   ${bloco('Condições de pagamento', p.condicoes)}${bloco('Meios de pagamento', p.meios.join(', '))}
   ${p.meios.some(m => m === 'Pix' || m === 'Transferência bancária') ? bloco('Dados para pagamento', [e.pix && 'PIX: ' + e.pix, e.banco].filter(Boolean).join('\n')) : ''}
   ${bloco('Garantia', [p.garantia, p.garantia_texto].filter(Boolean).join('\n'))}${bloco('Informações adicionais', p.info)}
-  <div class="assinaturas"><p>Fortaleza, ${diaBR(p.data)}</p><div><div>${lista([e.nome, e.responsavel, e.registro])}</div><div>${lista([c.nome, c.doc])}</div></div></div>`;
+  <div class="assinaturas"><p>Fortaleza, ${diaBR(p.data)}</p><div><div>${lista([e.nome, e.responsavel, e.registro])}</div><div>${lista([c.nome, c.doc])}</div></div></div>
+  </td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>`;
   const titulo = document.title;
   document.title = `Orçamento n. ${numeroDe(p)} (${(c.nome || '').trim()})`; // vira o nome do arquivo
   await $('#impressao img').decode().catch(() => {});

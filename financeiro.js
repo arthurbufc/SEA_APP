@@ -115,8 +115,11 @@ function listaNotas(notas) {
       <p>${x.n.antiga ? 'Numeração antiga' : x.n.contrato ? 'Contrato de manutenção' : 'Orçamento: ' + (esc(x.n.orcamento) || 'não informado')}<br>NF ${esc(x.n.numero)}, parcela ${x.i+1} de ${x.n.parcelas.length}${x.n.os_codigo ? ', ' + esc(x.n.os_codigo) : ''}${x.p.boleto ? '<br>Boleto: ' + esc(x.p.boleto) : ''}<br>
       Vencimento: ${diaBR(x.p.vencimento)}${x.p.pago_em ? '<br>Pago em: ' + diaBR(x.p.pago_em) : ''}<br><b>${brl(x.p.valor)}</b></p>
       <div class="acoes"><button data-pagar="${k}" class="${x.p.pago_em ? '' : 'primario'}">${x.p.pago_em ? 'Desfazer pagamento' : 'Marcar como paga'}</button>
-      <a class="btn" href="#/financeiro/${encodeURIComponent(x.n.id)}">Abrir nota</a></div></section>`).join('')
+      <a class="btn" href="#/financeiro/${encodeURIComponent(x.n.id)}">Abrir nota</a>
+      ${x.s === 'vencida' ? `<button class="zap" data-cobrar="${k}">Cobrar pelo WhatsApp</button>` : ''}</div>${x.p.cobrada_em ? `<p>Última cobrança: ${diaBR(x.p.cobrada_em)}</p>` : ''}</section>`).join('')
       || '<p>Nenhuma parcela para mostrar.</p>';
+    app.querySelectorAll('[data-cobrar]').forEach(b => b.onclick = () =>
+      cobrar(visiveis[+b.dataset.cobrar].n.cliente, notas, desenhar).catch(() => avisar('Não foi possível abrir a cobrança.')));
     app.querySelectorAll('[data-pagar]').forEach(b => b.onclick = async () => {
       const { n, p } = visiveis[+b.dataset.pagar];
       if (p.pago_em && !confirm('Desfazer o pagamento desta parcela?')) return;
@@ -219,4 +222,49 @@ async function formNota(notas, existente) {
     if (!confirm(`Excluir a nota ${n.numero} e todas as parcelas?`)) return;
     try { await DB.excluirNota(n.id); location.hash = '#/financeiro'; } catch { avisar('Não foi possível excluir.'); }
   };
+}
+
+// Cobrança pelo WhatsApp: uma mensagem com todas as parcelas vencidas do cliente
+const chaveNome = v => semAcento(v).replace(/[^a-z0-9]/g, '');
+async function cobrar(cliente, notas, atualizar) {
+  const chave = chaveNome(cliente);
+  const doCliente = notas.filter(n => chaveNome(n.cliente) === chave);
+  const vencidas = parcelasDe(doCliente).filter(x => x.s === 'vencida').sort((a,b) => a.p.vencimento.localeCompare(b.p.vencimento));
+  // Telefone: o usado na última cobrança; senão, o do cadastro com o mesmo nome ou razão social
+  const cadastro = (await ler('clientes').catch(() => [])).find(c => [c.nome, c.razao].some(v => v && chaveNome(v) === chave));
+  const fone = doCliente.find(n => n.telefone)?.telefone || cadastro?.telefones?.[0] || '';
+  const total = vencidas.reduce((t,x) => t + centavos(x.p.valor), 0);
+  const texto = `Olá! Aqui é da SEA Soluções em Engenharia.\n\nIdentificamos em nosso controle ${vencidas.length === 1 ? 'a parcela vencida' : 'as parcelas vencidas'} em nome de ${cliente}:\n\n`
+    + vencidas.map(x => `• NF ${x.n.numero}, parcela ${x.i+1} de ${x.n.parcelas.length}, vencimento ${diaBR(x.p.vencimento)}: ${brl(x.p.valor)}`).join('\n')
+    + `${vencidas.length > 1 ? `\n\nTotal: ${reais(total)}` : ''}\n\nPode verificar, por favor? Se precisar da segunda via do boleto, é só pedir. Caso o pagamento já tenha sido feito, desconsidere esta mensagem e, se possível, nos envie o comprovante. Obrigada!`;
+  const d = document.createElement('dialog');
+  d.className = 'escolha';
+  d.innerHTML = `<div class="rodape"><h2>Cobrança</h2><button type="button" data-fechar>Fechar</button></div>
+  <p><b>${esc(cliente)}</b></p>
+  <label for="z-fone">WhatsApp com DDD</label><input id="z-fone" type="tel" value="${esc(fone)}">
+  <p>${fone ? 'Confira se o número é o do contato certo antes de enviar.' : 'Sem telefone cadastrado. Digite o número, ou deixe em branco para escolher o contato no WhatsApp.'}</p>
+  <label for="z-texto">Mensagem</label><textarea id="z-texto" rows="12">${esc(texto)}</textarea>
+  <div class="acoes"><a class="btn zap" target="_blank" rel="noopener">Abrir WhatsApp</a></div>`;
+  app.append(d);
+  d.onclose = () => d.remove();
+  d.querySelector('[data-fechar]').onclick = () => d.close();
+  const link = d.querySelector('a');
+  const montar = () => {
+    let n = d.querySelector('#z-fone').value.replace(/\D/g, '').replace(/^0+/, '');
+    if (n.length === 10 || n.length === 11) n = '55' + n;
+    link.href = `https://wa.me/${n}?text=${encodeURIComponent(d.querySelector('#z-texto').value)}`;
+  };
+  d.oninput = montar;
+  montar();
+  link.onclick = async () => {
+    const numero = d.querySelector('#z-fone').value.trim();
+    d.close();
+    vencidas.forEach(x => x.p.cobrada_em = hoje());
+    doCliente.forEach(n => { if (numero) n.telefone = numero; });
+    try {
+      for (const n of new Set(vencidas.map(x => x.n))) await DB.salvarNota(n);
+      atualizar();
+    } catch { avisar('A mensagem abriu, mas a data da cobrança não foi salva.'); }
+  };
+  d.showModal();
 }
