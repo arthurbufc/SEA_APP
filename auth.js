@@ -9,7 +9,11 @@ function telaLogin() {
   $('#retorno')?.replaceChildren();
   app.innerHTML = `<h1>Entrar</h1><form><label for="email">Usuário ou e-mail</label><input id="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
   <label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required>
-  <div class="acoes"><button class="primario">Entrar</button></div></form><p>Esqueceu a senha? Fale com a SEA Soluções Engenharia.</p>`;
+  <div class="acoes"><button class="primario">Entrar</button></div></form><div class="acoes"><a class="btn" id="esqueci" target="_blank" rel="noopener">Esqueci minha senha</a></div>`;
+  // Abre o WhatsApp da SEA já com o usuário digitado
+  const pedirSenha = () => $('#esqueci').href = `https://wa.me/${WHATSAPP_SEA}?text=${encodeURIComponent('Olá! Esqueci a senha do aplicativo da SEA.' + ($('#email').value.trim() ? ' Meu usuário é: ' + $('#email').value.trim() : ''))}`;
+  pedirSenha();
+  $('#email').oninput = pedirSenha;
   app.querySelector('form').onsubmit = async e => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: paraEmail($('#email').value), password: $('#senha').value });
@@ -30,17 +34,25 @@ async function entrar() {
 }
 $('#sair').onclick = async () => { await sb.auth.signOut(); perfil = null; location.hash = '#/'; telaLogin(); };
 
+// Botão para o cliente falar com a SEA pelo WhatsApp
+const WHATSAPP_SEA = '5585999460567';
+function botaoFalar() {
+  const texto = `Olá! Sou ${perfil.nome} e gostaria de falar sobre meus equipamentos.`;
+  app.insertAdjacentHTML('beforeend', `<a class="btn zap falar" target="_blank" rel="noopener" href="https://wa.me/${WHATSAPP_SEA}?text=${encodeURIComponent(texto)}">Falar conosco no WhatsApp</a>`);
+}
+
 async function telaCliente() {
   // Em andamento primeiro, depois as entregues; as mais recentes no topo
   const lista = (await DB.listar()).sort((a,b) => !!a.data_entregue - !!b.data_entregue
     || String(b.data_recebimento).localeCompare(String(a.data_recebimento)));
-  if (!lista.length) { app.innerHTML = '<h1>Meus equipamentos</h1><p>Você ainda não tem equipamentos cadastrados.</p>'; return; }
+  if (!lista.length) { app.innerHTML = '<h1>Meus equipamentos</h1><p>Você ainda não tem equipamentos cadastrados.</p>'; botaoFalar(); return; }
   let busca = '', filtro = -1;
   const etapas = [...new Set(lista.map(etapa))].sort();
   app.innerHTML = `<h1>Meus equipamentos</h1>
   <input id="busca" type="search" placeholder="Buscar por OS, modelo, condomínio ou NF">
   <div class="contadores">${[-1, ...etapas].map(i => `<button data-f="${i}" aria-pressed="${i===-1}">${i<0?'Todos':ETAPAS[i]}<b>${i<0?lista.length:lista.filter(o=>etapa(o)===i).length}</b></button>`).join('')}</div>
   <div id="lista"></div>`;
+  botaoFalar();
   const desenhar = () => {
     const q = busca.toLowerCase();
     $('#lista').innerHTML = lista.filter(o => (filtro<0 || etapa(o)===filtro) && `${o.codigo} ${o.tipo} ${o.modelo} ${o.serie} ${o.local || ''} ${o.numero_nota_fiscal || ''}`.toLowerCase().includes(q))

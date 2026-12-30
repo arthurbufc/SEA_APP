@@ -226,6 +226,7 @@ function telaInicio() {
   <a class="modulo" href="#/financeiro">${icone(ICONES.notas)}<b>Controle de notas fiscais e boletos</b><span id="resumo-fin">A receber</span></a>
   <a class="modulo" href="#/equipamentos">${icone(ICONES.equipamentos)}<b>Controle de equipamentos</b><span>Ordens de serviço</span></a>
   <a class="modulo" href="#/comercial">${icone(ICONES.pedidos)}<b>Pedidos e orçamentos</b><span>Serviços, materiais e clientes</span></a></div>`;
+  blocoBackup();
   // Aviso de vencimentos no cartão do financeiro
   DB.notas().then(notas => {
     const s = parcelasDe(notas), v = s.filter(x => x.s === 'vencida').length, p = s.filter(x => x.s === 'vence').length;
@@ -272,3 +273,49 @@ async function rota() {
 addEventListener('hashchange', rota);
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Backup completo (só o administrador chega à tela inicial). Senhas e logins não entram.
+const TABELAS = ['ordens', 'notas', 'clientes', 'catalogo', 'pedidos', 'ajustes'];
+async function lerTabela(tabela) {
+  const tudo = [];
+  for (let i = 0; ; i += 500) { // o banco devolve no máximo 1000 linhas por vez
+    const bloco = ok(await sb.from(tabela).select('*').order('id').range(i, i + 499));
+    tudo.push(...bloco);
+    if (bloco.length < 500) return tudo;
+  }
+}
+function blocoBackup() {
+  let ultimo = '';
+  try { ultimo = localStorage.getItem('sea-backup') || ''; } catch {}
+  app.insertAdjacentHTML('beforeend', `<section class="backup"><h2>Backup</h2>
+  <p id="bk-info" role="status">${ultimo ? 'Último backup neste aparelho: ' + diaBR(ultimo) : 'Nenhum backup feito neste aparelho.'}</p>
+  <div class="acoes"><button class="primario" id="bk-baixar">Fazer backup completo</button>
+  <label class="btn" style="margin:0">Restaurar backup<input id="bk-arq" type="file" accept=".json,application/json" hidden></label></div></section>`);
+  const info = $('#bk-info'), botao = $('#bk-baixar');
+  botao.onclick = async () => {
+    botao.disabled = true;
+    try {
+      const copia = { tipo: 'backup-sea', data: new Date().toISOString() };
+      for (const t of [...TABELAS, 'perfis']) { info.textContent = `Copiando ${t}...`; copia[t] = await lerTabela(t); }
+      baixar(`backup-sea-${hoje()}.json`, JSON.stringify(copia), 'application/json');
+      try { localStorage.setItem('sea-backup', hoje()); } catch {}
+      info.textContent = `Backup gerado: ${copia.pedidos.length} pedidos, ${copia.clientes.length} clientes, ${copia.catalogo.length} itens de catálogo, ${copia.notas.length} notas e ${copia.ordens.length} ordens de serviço. Guarde o arquivo em lugar seguro.`;
+    } catch { info.textContent = 'Não foi possível fazer o backup. Confira a internet e tente de novo.'; }
+    botao.disabled = false;
+  };
+  $('#bk-arq').onchange = async e => {
+    const arquivo = e.target.files[0];
+    e.target.value = '';
+    try {
+      const copia = JSON.parse(await arquivo.text());
+      if (copia.tipo !== 'backup-sea' || !TABELAS.every(t => Array.isArray(copia[t]))) return info.textContent = 'Este arquivo não é um backup completo do app.';
+      if (!confirm(`Restaurar o backup de ${diaBR(copia.data.slice(0, 10))}? O que foi alterado depois dele volta a ficar como estava. O que foi criado depois não é apagado.`)) return;
+      for (const t of TABELAS) for (let i = 0; i < copia[t].length; i += 100) {
+        info.textContent = `Restaurando ${t}: ${Math.min(i + 100, copia[t].length)} de ${copia[t].length}...`;
+        ok(await sb.from(t).upsert(copia[t].slice(i, i + 100)));
+      }
+      Object.keys(memoria).forEach(k => delete memoria[k]);
+      info.textContent = 'Backup restaurado.';
+    } catch (err) { info.textContent = 'A restauração falhou: ' + (err.message || 'arquivo inválido'); }
+  };
+}

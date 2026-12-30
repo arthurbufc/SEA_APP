@@ -141,3 +141,8 @@ header nav:empty{display:none}
 /* Botões de retorno */
 .btn.voltar{min-height:44px;padding:8px 18px;background:#fff}
 #retorno{max-width:960px;margin:auto;padding:14px 14px 0}#retorno:empty{display:none}
+/* Falar conosco (tela do cliente) */
+.falar{display:flex;justify-content:center;align-items:center;position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));margin-top:16px;box-shadow:0 2px 10px #0005}
+/* Backup e senha */
+.backup{margin-top:28px}#esqueci{width:100%;justify-content:center;display:flex;align-items:center}
+.backup .acoes>*{font-size:1rem;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center}
