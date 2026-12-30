@@ -129,3 +129,8 @@ header nav{display:flex;flex-wrap:wrap;justify-content:center;align-items:center
 /* Sair sempre no canto superior direito */
 #sair{position:absolute;right:10px;top:calc(16px + env(safe-area-inset-top));min-height:40px;padding:6px 12px}
 header nav:empty{display:none}
+/* Assinatura */
+.previa{display:block;max-width:100%;max-height:150px;background:#fff;border-radius:8px}
+#impressao .assinaturas>div{align-items:flex-end}#impressao .assinaturas>div>div{align-self:stretch;display:flex;flex-direction:column;position:relative}
+#impressao img.assinatura{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:220px;max-height:64px}
+#impressao .assinaturas>div{margin-top:76px}

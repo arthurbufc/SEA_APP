@@ -146,11 +146,11 @@ async function gerarPDF(p) {
   ${bloco('Condições de pagamento', p.condicoes)}${bloco('Meios de pagamento', p.meios.join(', '))}
   ${p.meios.some(m => m === 'Pix' || m === 'Transferência bancária') ? bloco('Dados para pagamento', [e.pix && 'PIX: ' + e.pix, e.banco].filter(Boolean).join('\n')) : ''}
   ${bloco('Garantia', [p.garantia, p.garantia_texto].filter(Boolean).join('\n'))}${bloco('Informações adicionais', p.info)}
-  <div class="assinaturas"><p>Fortaleza, ${diaBR(p.data)}</p><div><div>${lista([e.nome, e.responsavel, e.registro])}</div><div>${lista([c.nome, c.doc])}</div></div></div>
+  <div class="assinaturas"><p>Fortaleza, ${diaBR(p.data)}</p><div><div>${e.assinatura?.startsWith('data:image/') ? `<img class="assinatura" src="${esc(e.assinatura)}" alt="Assinatura">` : ''}${lista([e.nome, e.responsavel, e.registro])}</div><div>${lista([c.nome, c.doc])}</div></div></div>
   </td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table>`;
   const titulo = document.title;
   document.title = `Orçamento n. ${numeroDe(p)} (${(c.nome || '').trim()})`; // vira o nome do arquivo
-  await $('#impressao img').decode().catch(() => {});
+  await Promise.all([...$('#impressao').querySelectorAll('img')].map(i => i.decode().catch(() => {})));
   window.print();
   document.title = titulo;
 }
@@ -371,6 +371,34 @@ async function formEmpresa() {
       ['responsavel', 'Responsável'], ['registro', 'Registro profissional'], ['pix', 'Chave PIX'], ['banco', 'Dados bancários', 'area'],
       ['garantia_padrao', 'Condições de garantia padrão', 'area'], ['info_padrao', 'Informações adicionais padrão', 'area']],
     dados: await empresa(), salvar: d => gravar('ajustes', d) });
+  await campoAssinatura();
+}
+
+// A assinatura fica no banco (só o administrador lê), nunca nos arquivos do site
+async function campoAssinatura() {
+  const e = await empresa();
+  const area = document.createElement('section');
+  area.innerHTML = `<h2>Assinatura no orçamento</h2>
+  ${e.assinatura ? `<img class="previa" src="${esc(e.assinatura)}" alt="Assinatura atual">` : '<p>Nenhuma assinatura adicionada.</p>'}
+  <label for="ass">Escolher imagem PNG</label><input id="ass" type="file" accept="image/png">
+  ${e.assinatura ? '<div class="acoes"><button type="button" class="perigo">Remover assinatura</button></div>' : ''}`;
+  app.append(area);
+  const guardar = async (assinatura, texto) => {
+    try { await gravar('ajustes', { ...await empresa(), assinatura }); avisar(texto); formEmpresa(); }
+    catch { avisar('Não foi possível salvar. Confira a internet.'); }
+  };
+  area.querySelector('#ass').onchange = async ev => {
+    try {
+      const img = await createImageBitmap(ev.target.files[0]);
+      const escala = Math.min(1, 600 / img.width, 300 / img.height);
+      const tela = document.createElement('canvas');
+      tela.width = Math.round(img.width * escala); tela.height = Math.round(img.height * escala);
+      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      await guardar(tela.toDataURL('image/png'), 'Assinatura salva.');
+    } catch { avisar('Não foi possível ler essa imagem.'); }
+  };
+  const remover = area.querySelector('.perigo');
+  if (remover) remover.onclick = () => confirm('Remover a assinatura?') && guardar('', 'Assinatura removida.');
 }
 
 function telaImportar() {
