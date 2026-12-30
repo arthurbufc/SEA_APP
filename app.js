@@ -184,6 +184,11 @@ async function detalhe(id) {
   app.innerHTML = `<h1>${esc(os.codigo)}</h1>${selo(os)}
   <p><b>${esc(os.cliente)}</b><br><a href="tel:${esc(os.telefone)}">${esc(os.telefone)}</a><br>${esc(os.tipo)} ${esc(os.modelo)}<br>Série: ${esc(os.serie) || 'não informada'}<br>Condomínio: ${esc(os.local) || 'não informado'}</p>
   <p>Orçamento: <b>${brl(os.valor_orcamento)}</b><br>Valor aprovado: <b>${aprovado(os)}</b><br>Nota fiscal: <b>${esc(os.numero_nota_fiscal) || 'não informada'}</b></p>
+  ${os.aprovado_pelo_cliente ? `<p class="aprovado">Orçamento aprovado pelo cliente em ${dataBR(os.aprovado_pelo_cliente)}.</p>` : ''}
+  <h2>Orçamento na tela do cliente</h2>${os.orcamento_cliente ? `${orcamentoCliente(os.orcamento_cliente)}
+  <div class="acoes"><a class="btn" href="#/comercial/pedido/${encodeURIComponent(os.orcamento_cliente.pedido_id)}">Abrir pedido</a><button class="perigo" id="desvincular">Tirar da tela do cliente</button></div>`
+  : '<p>Nenhum orçamento vinculado.</p><div class="acoes"><button id="vincular">Vincular orçamento</button></div>'}
+  ${os.cliente_id ? '' : '<p>Esta OS está sem "Acesso do cliente". Toque em Editar para escolher quem pode vê-la.</p>'}
   <p><b>${garantia(os)}</b></p>${marca(os)}${pai ? `<p>OS de origem: <a href="#/os/${encodeURIComponent(pai.id)}">${esc(pai.codigo)}</a></p>` : ''}
   <p style="white-space:pre-wrap">${esc(os.observacoes)}</p>
   <div class="acoes">${e===1 && !os.data_orcamento_pronto ? '<button class="primario" id="pronto">Marcar orçamento pronto</button>' : ''}${e<6 ? `<button class="amarelo" id="avancar">Avançar para: ${ETAPAS[e+1]}</button>` : ''}
@@ -207,6 +212,12 @@ async function detalhe(id) {
     AO_AVANCAR[e+1].forEach(c => os[c] ||= agora());
     if (await salvar(os)) detalhe(id);
   };
+  if ($('#vincular')) $('#vincular').onclick = () => escolherOrcamento(os).catch(() => avisar('Não foi possível abrir os orçamentos.'));
+  if ($('#desvincular')) $('#desvincular').onclick = async () => {
+    if (!confirm('Tirar este orçamento da tela do cliente?')) return;
+    os.orcamento_cliente = null;
+    if (await salvar(os)) detalhe(id);
+  };
   $('#excluir').onclick = async () => {
     if (retornos(os).length) return avisar('Esta OS tem retornos vinculados. Exclua ou desvincule os retornos antes.');
     if (!confirm(`Excluir ${os.codigo} definitivamente?`)) return;
@@ -227,6 +238,7 @@ function telaInicio() {
   <a class="modulo" href="#/equipamentos">${icone(ICONES.equipamentos)}<b>Controle de equipamentos</b><span>Ordens de serviço</span></a>
   <a class="modulo" href="#/comercial">${icone(ICONES.pedidos)}<b>Pedidos e orçamentos</b><span>Serviços, materiais e clientes</span></a></div>`;
   blocoBackup();
+  avisoAprovados();
   // Aviso de vencimentos no cartão do financeiro
   DB.notas().then(notas => {
     const s = parcelasDe(notas), v = s.filter(x => x.s === 'vencida').length, p = s.filter(x => x.s === 'vence').length;
@@ -318,4 +330,26 @@ function blocoBackup() {
       info.textContent = 'Backup restaurado.';
     } catch (err) { info.textContent = 'A restauração falhou: ' + (err.message || 'arquivo inválido'); }
   };
+}
+
+// Orçamento mostrado ao cliente dentro da ordem de serviço
+function orcamentoCliente(q) {
+  const tabela = (titulo, l) => !l.length ? '' : `<h3>${titulo}</h3><table class="itens"><thead><tr><th>Descrição</th><th>Qtd.</th><th>Preço</th></tr></thead><tbody>${l.map(i =>
+    `<tr><td><b>${esc(i.descricao)}</b>${i.detalhes?.trim() ? '<br>' + esc(i.detalhes).replace(/\n/g, '<br>') : ''}${i.marca ? '<br>Marca: ' + esc(i.marca) : ''}</td>
+    <td>${i.qtd === '' || i.qtd == null ? '-' : esc(String(i.qtd).replace('.', ','))} ${esc(i.unidade)}</td><td>${brl(i.total)}</td></tr>`).join('')}</tbody></table>`;
+  const texto = (titulo, v) => v?.trim() ? `<p><b>${titulo}</b><br>${esc(v).replace(/\n/g, '<br>')}</p>` : '';
+  const taxas = [['Desconto', -q.desconto], ['Taxa de entrega', +q.entrega], ['Outras taxas', +q.outras]].filter(x => x[1]);
+  return `<details class="orcamento"><summary>Ver orçamento ${esc(q.numero)}-${esc(q.ano)} (${brl(q.total)})</summary>
+  <p>${diaBR(q.data)}${q.referencia ? '<br>' + esc(q.referencia) : ''}</p>
+  ${texto('Validade', q.validade)}${texto('Prazo de execução', q.prazo)}${texto('Equipamento', q.equipamento)}${texto('Observações', q.observacoes)}
+  ${tabela('Serviços', q.servicos)}${tabela('Materiais', q.materiais)}
+  <div class="soma">${taxas.map(([r,v]) => `<div><span>${r}</span><span>${brl(v)}</span></div>`).join('')}<div class="final"><span>Total</span><span>${brl(q.total)}</span></div></div>
+  ${texto('Condições de pagamento', q.condicoes)}${texto('Meios de pagamento', q.meios.join(', '))}${texto('Garantia', [q.garantia, q.garantia_texto].filter(Boolean).join('\n'))}${texto('Informações adicionais', q.info)}</details>`;
+}
+
+// Aviso na tela inicial quando um cliente aprova um orçamento
+async function avisoAprovados() {
+  const n = (await aprovadosPeloCliente().catch(() => [])).length;
+  const cartao = app.querySelector('a.modulo[href="#/comercial"]');
+  if (n && cartao) cartao.insertAdjacentHTML('beforeend', `<span class="aprovado">${n} aprovado(s) pelo cliente</span>`);
 }

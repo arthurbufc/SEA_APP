@@ -146,3 +146,13 @@ header nav:empty{display:none}
 /* Backup e senha */
 .backup{margin-top:28px}#esqueci{width:100%;justify-content:center;display:flex;align-items:center}
 .backup .acoes>*{font-size:1rem;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center}
+/* Orçamento dentro da OS */
+details.orcamento{margin:10px 0}.orcamento>summary{min-height:48px;display:flex;align-items:center;justify-content:center;padding:6px 10px;border:2px solid var(--azul);border-radius:8px;background:#fff;color:var(--azul);font-weight:700;cursor:pointer;text-align:center}
+.orcamento h3{margin:14px 0 6px}.orcamento .itens td,.orcamento p{overflow-wrap:anywhere}
+details.orcamento>summary::after{content:none!important}
+.orcamento .itens td:not(:first-child){white-space:nowrap;overflow-wrap:normal}.orcamento .itens th{white-space:nowrap}
+/* Aprovação pelo cliente */
+.aprovado{color:#0b6b3a;font-weight:800}
+.abas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.abas button[aria-pressed=true]{background:var(--azul);color:#fff}
+.abas b{display:block;font-size:.8rem}
+section.cartao{margin:0}

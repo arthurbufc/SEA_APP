@@ -54,10 +54,21 @@ async function telaComercial() {
   Object.keys(memoria).forEach(k => delete memoria[k]); // ao abrir o menu, busca dados novos
   app.innerHTML = `<h1>Pedidos e orçamentos</h1>
   <div class="acoes"><a class="btn amarelo" href="#/comercial/novo">Criar novo pedido</a></div>
+  <div id="aprovados"></div>
   <div class="modulos">${[['pedidos', 'Pedidos', 'Orçamentos e serviços'], ['clientes', 'Clientes', 'Cadastro'],
     ['materiais', 'Materiais', 'Catálogo e estoque'], ['servicos', 'Serviços', 'Catálogo']]
     .map(([h, t, s]) => `<a class="modulo" href="#/comercial/${h}"><b>${t}</b><span>${s}</span></a>`).join('')}</div>
   <div class="acoes"><a class="btn" href="#/comercial/empresa">Dados da empresa</a><a class="btn" href="#/comercial/importar">Importar do Agenda Boa</a></div>`;
+  const lista = await aprovadosPeloCliente().catch(() => []);
+  if (lista.length && $('#aprovados')) $('#aprovados').innerHTML = `<h2>Aprovados pelo cliente (${lista.length})</h2><div class="lista">${lista.map(p =>
+    `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}"><b>${numeroDe(p)}</b> ${esc(p.cliente_nome)}<br>Aprovado em ${dataBR(p.aprovado_em)} · <b>${brl(p.total)}</b></a>`).join('')}</div>
+    <p>Saem daqui quando você mudar a situação do pedido.</p>`;
+}
+
+// Aprovados pelo cliente que você ainda não encaminhou
+async function aprovadosPeloCliente() {
+  return ok(await sb.from('pedidos').select('dados').eq('dados->>status', 'approved').eq('dados->>aprovado_pelo_cliente', 'true'))
+    .map(r => r.dados).sort((a,b) => String(b.aprovado_em).localeCompare(String(a.aprovado_em)));
 }
 
 // Lista com busca; mostra 40 por vez para não travar o celular
@@ -85,7 +96,7 @@ async function listaPedidos() {
     topo: '<a class="btn amarelo" href="#/comercial/novo">Criar novo pedido</a>',
     texto: p => `${numeroDe(p)} ${p.cliente_nome} ${p.referencia} ${p.equipamento}`,
     cartao: p => `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}">
-      <b>${numeroDe(p)}</b> ${seloPedido(p)}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>
+      <b>${numeroDe(p)}</b> ${seloPedido(p)}${p.aprovado_pelo_cliente && p.status === 'approved' ? ' <b class="aprovado">pelo cliente</b>' : ''}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>
       ${esc(p.referencia || p.equipamento)}<br>${diaBR(p.data)} · <b>${brl(p.total)}</b></a>` });
 }
 
@@ -99,12 +110,22 @@ const bloco = (titulo, texto) => texto?.trim() ? `<h2>${titulo}</h2><p>${linhas(
 const basicas = p => [['Validade do orçamento', p.validade], ['Prazo de execução', p.prazo], ['Equipamento', p.equipamento], ['Observações', p.observacoes]]
   .filter(x => x[1]?.trim()).map(([r, v]) => `<p><b>${r}</b><br>${linhas(v)}</p>`).join('');
 
+// Busca a versão atual de um pedido: o cliente pode ter aprovado depois que a lista foi carregada
+async function atualizarPedido(id) {
+  const lista = await ler('pedidos');
+  const [atual] = ok(await sb.from('pedidos').select('dados').eq('id', id));
+  const i = lista.findIndex(x => x.id === id);
+  if (atual && i >= 0) lista[i] = atual.dados;
+}
+
 async function verPedido(id) {
+  await atualizarPedido(id);
   const p = (await ler('pedidos')).find(x => x.id === id);
   if (!p) return location.hash = '#/comercial/pedidos';
   const rota = encodeURIComponent(p.id);
   app.innerHTML = `${voltar('#/comercial/pedidos', 'Pedidos')}<h1>Pedido ${numeroDe(p)}</h1>
   <p>${diaBR(p.data)}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>${esc(p.referencia)}</p>
+  ${p.aprovado_pelo_cliente ? `<p class="aprovado">Aprovado pelo cliente em ${dataBR(p.aprovado_em)}, no valor de ${brl(p.aprovado_total)}.${p.aprovado_total !== p.total ? ' <b>Atenção: o total mudou depois da aprovação.</b>' : ''}</p>` : ''}
   <label for="st">Situação</label><select id="st" class="cor-${CORES[p.status]}">${Object.entries(SITUACOES).map(([k, r]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${r}</option>`).join('')}</select>
   <div class="acoes"><button class="primario" id="pdf">Gerar PDF</button><a class="btn" href="#/comercial/editar/${rota}">Editar</a><a class="btn" href="#/comercial/copiar/${rota}">Duplicar</a></div>
   ${basicas(p)}${tabelaItens('Serviços', p.servicos)}${tabelaItens('Materiais', p.materiais)}${resumoValores(p)}
@@ -119,7 +140,7 @@ async function verPedido(id) {
   $('#pdf').onclick = () => gerarPDF(p).catch(() => avisar('Não foi possível gerar o PDF.'));
   $('#excluir').onclick = async () => {
     if (!confirm(`Excluir o pedido ${numeroDe(p)}?`)) return;
-    try { await apagar('pedidos', p.id); location.hash = '#/comercial/pedidos'; } catch { avisar('Não foi possível excluir.'); }
+    try { await apagar('pedidos', p.id); await atualizarNasOS(p.id, null); location.hash = '#/comercial/pedidos'; } catch { avisar('Não foi possível excluir.'); }
   };
 }
 
@@ -185,6 +206,7 @@ async function gerarPDF(p) {
 
 async function montarPedido(id, copia) {
   const [pedidos, clientes, catalogo, e] = await Promise.all([ler('pedidos'), ler('clientes'), ler('catalogo'), empresa()]);
+  if (id) await atualizarPedido(id);
   const antigo = id && pedidos.find(x => x.id === id);
   const hojeISO = hoje(), ano = +hojeISO.slice(0, 4);
   const proximo = Math.max(0, ...pedidos.filter(x => x.ano === ano).map(x => x.numero)) + 1;
@@ -192,7 +214,7 @@ async function montarPedido(id, copia) {
     validade: '10 dias', prazo: '', equipamento: '', observacoes: '', servicos: [], materiais: [], desconto: '', entrega: '', outras: '',
     condicoes: '', meios: ['Boleto', 'Transferência bancária', 'Pix'], garantia: '90 dias', garantia_texto: e.garantia_padrao || '', info: e.info_padrao || '', anotacoes: '' });
   if (!antigo) p.id = novoId();
-  if (copia) Object.assign(p, { id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
+  if (copia) Object.assign(p, { aprovado_pelo_cliente: false, aprovado_em: '', aprovado_total: null, id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
 
   const campo = (k, r, tipo = 'text') => `<label for="p-${k}">${r}</label><input id="p-${k}" data-p="${k}" type="${tipo}" value="${esc(p[k])}">`;
   const area = (k, r, n = 3) => `<label for="p-${k}">${r}</label><textarea id="p-${k}" data-p="${k}" rows="${n}">${esc(p[k])}</textarea>`;
@@ -267,7 +289,7 @@ async function montarPedido(id, copia) {
       p.meios = [...app.querySelectorAll('.marcas input:checked')].map(x => x.value);
       p.total = totalPedido(p);
       await gravar('pedidos', p);
-      avisar('Pedido salvo.');
+      avisar(await atualizarNasOS(p.id, p) ? 'Pedido salvo.' : 'Pedido salvo, mas a tela do cliente não foi atualizada. Salve de novo.');
       location.hash = '#/comercial/pedido/' + encodeURIComponent(p.id);
     } catch { botao.disabled = false; avisar('Não foi possível salvar. Confira a internet.'); }
   };
@@ -331,7 +353,9 @@ function escolherItem(tipo, catalogo, usar) {
 
 // Formulário simples usado por clientes, catálogo e dados da empresa
 function formSimples({ titulo, retorno, campos, dados, salvar, excluir, extra = '' }) {
-  app.innerHTML = `${voltar(retorno)}<h1>${titulo}</h1><form>${campos.map(([k, r, t]) => `<label for="c-${k}">${r}</label>${t === 'area'
+  app.innerHTML = `${voltar(retorno)}<h1>${titulo}</h1><form>${campos.map(([k, r, t, opcoes]) => `<label for="c-${k}">${r}</label>${t === 'select'
+    ? `<select id="c-${k}" name="${k}">${opcoes.map(([v, n]) => `<option value="${esc(v)}" ${v === (dados[k] || '') ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+    : t === 'area'
     ? `<textarea id="c-${k}" name="${k}" rows="4">${esc(dados[k])}</textarea>`
     : `<input id="c-${k}" name="${k}" value="${esc(dados[k])}" ${t === 'num' ? 'type="number" step="0.01" min="0"' : ''}>`}`).join('')}
   <div class="acoes"><button class="primario">Salvar</button>${excluir ? '<button type="button" class="perigo">Excluir</button>' : ''}</div></form>${extra}`;
@@ -356,9 +380,10 @@ async function listaClientes() {
 async function formCliente(id) {
   const existe = (await ler('clientes')).find(x => x.id === id);
   const c = existe || { id: novoId(), tipo: 'pj', telefones: [] };
+  const usuarios = (await DB.usuarios().catch(() => [])).filter(u => u.papel === 'cliente');
   const historico = existe ? (await ler('pedidos')).filter(p => p.cliente_id === id).sort((a, b) => b.data.localeCompare(a.data)) : [];
   formSimples({ titulo: 'Cliente', retorno: '#/comercial/clientes',
-    campos: [['nome', 'Nome do cliente'], ['razao', 'Razão social'], ['doc', 'CNPJ ou CPF'], ['fone1', 'Telefone com DDD'], ['fone2', 'Outro telefone'], ['email', 'E-mail'],
+    campos: [['usuario_id', 'Usuário do aplicativo (vê e aprova os orçamentos)', 'select', [['', 'Sem acesso'], ...usuarios.map(u => [u.id, `${u.nome} - ${paraLogin(u.email)}`])]], ['nome', 'Nome do cliente'], ['razao', 'Razão social'], ['doc', 'CNPJ ou CPF'], ['fone1', 'Telefone com DDD'], ['fone2', 'Outro telefone'], ['email', 'E-mail'],
       ['cep', 'CEP'], ['rua', 'Logradouro'], ['numero', 'Número'], ['complemento', 'Complemento'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['estado', 'Estado'], ['origem', 'Como conseguiu o cliente']],
     dados: { ...c, fone1: c.telefones?.[0] || '', fone2: c.telefones?.[1] || '' },
     salvar: ({ fone1, fone2, ...d }) => {
@@ -445,4 +470,52 @@ function telaImportar() {
       aviso.textContent = 'Importação concluída.';
     } catch (err) { aviso.textContent = 'Falhou: ' + err.message; }
   };
+}
+
+// O cliente não tem acesso aos pedidos: ele vê uma cópia guardada na OS, sem custos nem anotações internas
+function copiaParaCliente(p) {
+  const itens = l => l.map(({ descricao, detalhes, unidade, qtd, preco, total, marca }) => ({ descricao, detalhes, unidade, qtd, preco, total, marca }));
+  const { numero, ano, data, referencia, total, desconto, entrega, outras, validade, prazo, equipamento, observacoes, condicoes, meios, garantia, garantia_texto, info } = p;
+  return { pedido_id: p.id, numero, ano, data, referencia, total, desconto, entrega, outras, validade, prazo, equipamento, observacoes,
+    condicoes, meios, garantia, garantia_texto, info, servicos: itens(p.servicos), materiais: itens(p.materiais) };
+}
+async function atualizarNasOS(id, p) {
+  try {
+    for (const os of (await DB.listar()).filter(o => o.orcamento_cliente?.pedido_id === id))
+      await DB.salvar({ ...os, orcamento_cliente: p && copiaParaCliente(p) });
+    return true;
+  } catch { return false; }
+}
+
+// Escolhe qual pedido aparece na tela do cliente desta OS
+async function escolherOrcamento(os) {
+  const pedidos = [...await ler('pedidos')].sort((a,b) => b.data.localeCompare(a.data) || b.numero - a.numero);
+  const d = document.createElement('dialog');
+  d.className = 'escolha';
+  d.innerHTML = `<div class="rodape"><h2>Vincular orçamento</h2><button type="button" data-fechar>Fechar</button></div>
+  <input type="search" placeholder="Número, cliente ou equipamento" aria-label="Buscar orçamento" value="${esc(os.local || os.cliente)}"><div class="opcoes"></div>`;
+  app.append(d);
+  d.onclose = () => d.remove();
+  d.querySelector('[data-fechar]').onclick = () => d.close();
+  const busca = d.querySelector('input'), opcoes = d.querySelector('.opcoes');
+  const desenhar = () => {
+    const q = semAcento(busca.value);
+    const achados = pedidos.filter(p => semAcento(`${numeroDe(p)} ${p.cliente_nome} ${p.referencia} ${p.equipamento}`).includes(q));
+    opcoes.innerHTML = achados.slice(0, 30).map((p,n) => `<button type="button" class="opcao" data-n="${n}"><b>${numeroDe(p)} ${esc(p.cliente_nome)}</b>
+      <span>${esc(p.referencia || p.equipamento)}</span><strong>${brl(p.total)}</strong></button>`).join('') || '<p>Nada encontrado. Apague a busca para ver todos.</p>';
+    opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = async () => {
+      const p = achados[b.dataset.n];
+      d.close();
+      os.orcamento_cliente = copiaParaCliente(p);
+      if (os.valor_orcamento === '') os.valor_orcamento = p.total;
+      if (p.aprovado_pelo_cliente && !os.data_orcamento_aprovado) { // o cliente aprovou antes de existir a OS
+        AO_AVANCAR[1].concat(AO_AVANCAR[2]).forEach(c => os[c] ||= p.aprovado_em);
+        os.aprovado_pelo_cliente = p.aprovado_em;
+      }
+      if (await salvar(os)) detalhe(os.id);
+    });
+  };
+  busca.oninput = desenhar;
+  desenhar();
+  d.showModal();
 }
