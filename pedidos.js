@@ -205,7 +205,7 @@ async function gerarPDF(p) {
 }
 
 async function montarPedido(id, copia) {
-  const [pedidos, clientes, catalogo, e] = await Promise.all([ler('pedidos'), ler('clientes'), ler('catalogo'), empresa()]);
+  const [pedidos, clientes, catalogo, e, ordens] = await Promise.all([ler('pedidos'), ler('clientes'), ler('catalogo'), empresa(), DB.listar()]);
   if (id) await atualizarPedido(id);
   const antigo = id && pedidos.find(x => x.id === id);
   const hojeISO = hoje(), ano = +hojeISO.slice(0, 4);
@@ -216,6 +216,9 @@ async function montarPedido(id, copia) {
   if (!antigo) p.id = novoId();
   if (copia) Object.assign(p, { aprovado_pelo_cliente: false, aprovado_em: '', aprovado_total: null, id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
 
+  // OS ligadas a este orçamento; só são gravadas ao salvar o pedido
+  const antes = antigo && !copia ? ordens.filter(o => o.orcamento_cliente?.pedido_id === p.id).map(o => o.id) : [];
+  const ligadas = new Set(antes);
   const campo = (k, r, tipo = 'text') => `<label for="p-${k}">${r}</label><input id="p-${k}" data-p="${k}" type="${tipo}" value="${esc(p[k])}">`;
   const area = (k, r, n = 3) => `<label for="p-${k}">${r}</label><textarea id="p-${k}" data-p="${k}" rows="${n}">${esc(p[k])}</textarea>`;
   const secao = (t, corpo) => `<details class="secao" open><summary>${t}</summary>${corpo}</details>`;
@@ -225,6 +228,8 @@ async function montarPedido(id, copia) {
   <label for="cli">Cliente</label><input id="cli" list="lc" placeholder="Selecione ou digite um novo cliente" value="${esc(p.cliente_nome)}" autocomplete="off">
   <datalist id="lc">${clientes.map(c => `<option value="${esc(c.nome)}">`).join('')}</datalist>
   ${campo('referencia', 'Referência')}
+  <label>Ordem de serviço</label><div id="os-ligadas"></div>
+  <div class="acoes"><button type="button" id="add-os">+ Vincular a uma OS</button></div>
   ${secao('Informações básicas', campo('validade', 'Validade do orçamento') + campo('prazo', 'Prazo de execução') + area('equipamento', 'Equipamento', 2) + area('observacoes', 'Observações', 2))}
   ${secao('Pedido', `${Object.entries(GRUPOS).map(([tipo, [k, t, um]]) => `<h2>${t}</h2><div id="${k}"></div>
     <datalist id="cat-${tipo}">${catalogo.filter(c => c.tipo === tipo).map(c => `<option value="${esc(c.descricao)}">${brl(c.preco)} ${esc((c.detalhes || '').slice(0, 60))}</option>`).join('')}</datalist>
@@ -266,6 +271,13 @@ async function montarPedido(id, copia) {
   };
   Object.keys(GRUPOS).forEach(desenhar);
   somar();
+  const desenharOS = () => {
+    $('#os-ligadas').innerHTML = ordens.filter(o => ligadas.has(o.id)).map(o => `<div class="rodape"><span><b>${esc(o.codigo)}</b> ${esc(o.cliente)}<br>${esc(o.tipo)} ${esc(o.modelo)}</span>
+      <button type="button" class="perigo" data-tirar="${esc(o.id)}">Desvincular</button></div>`).join('') || '<p>Nenhuma OS vinculada.</p>';
+    $('#os-ligadas').querySelectorAll('[data-tirar]').forEach(b => b.onclick = () => { ligadas.delete(b.dataset.tirar); desenharOS(); });
+  };
+  desenharOS();
+  $('#add-os').onclick = () => escolherOS(ordens.filter(o => !ligadas.has(o.id)), $('#cli').value.trim(), o => { ligadas.add(o.id); desenharOS(); });
   app.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
     const tipo = b.dataset.add;
     escolherItem(tipo, catalogo, x => {
@@ -289,10 +301,41 @@ async function montarPedido(id, copia) {
       p.meios = [...app.querySelectorAll('.marcas input:checked')].map(x => x.value);
       p.total = totalPedido(p);
       await gravar('pedidos', p);
-      avisar(await atualizarNasOS(p.id, p) ? 'Pedido salvo.' : 'Pedido salvo, mas a tela do cliente não foi atualizada. Salve de novo.');
+      const ok = await gravarNasOS(p, ligadas, antes.filter(x => !ligadas.has(x)));
+      avisar(ok ? 'Pedido salvo.' : 'Pedido salvo, mas a ordem de serviço não foi atualizada. Abra o pedido e salve de novo.');
       location.hash = '#/comercial/pedido/' + encodeURIComponent(p.id);
     } catch { botao.disabled = false; avisar('Não foi possível salvar. Confira a internet.'); }
   };
+}
+
+// Janela para escolher a ordem de serviço, com busca pelo nome do cliente
+function escolherOS(ordens, cliente, usar) {
+  const lista = [...ordens].sort((a, b) => String(b.data_recebimento).localeCompare(String(a.data_recebimento)));
+  const texto = o => semAcento(`${o.cliente} ${o.local || ''} ${o.codigo} ${o.tipo} ${o.modelo}`);
+  const d = document.createElement('dialog');
+  d.className = 'escolha';
+  d.innerHTML = `<div class="rodape"><h2>Vincular a uma OS</h2><button type="button" data-fechar>Fechar</button></div>
+  <input type="search" placeholder="Nome do cliente" aria-label="Buscar OS pelo nome do cliente"><div class="opcoes"></div>`;
+  app.append(d);
+  d.onclose = () => d.remove();
+  d.querySelector('[data-fechar]').onclick = () => d.close();
+  const busca = d.querySelector('input'), opcoes = d.querySelector('.opcoes');
+  // Já começa filtrando pelo cliente do pedido, se ele tiver alguma OS
+  if (cliente && lista.some(o => texto(o).includes(semAcento(cliente)))) busca.value = cliente;
+  const desenhar = () => {
+    const achados = lista.filter(o => texto(o).includes(semAcento(busca.value.trim())));
+    opcoes.innerHTML = achados.slice(0, 30).map((o, n) => `<button type="button" class="opcao" data-n="${n}"><b>${esc(o.codigo)} ${esc(o.cliente)}</b>
+      <span>${esc(o.tipo)} ${esc(o.modelo)}${o.local ? ' · ' + esc(o.local) : ''}</span>${o.orcamento_cliente ? `<span>Já tem o orçamento ${numeroDe(o.orcamento_cliente)}</span>` : ''}</button>`).join('')
+      || '<p>Nenhuma OS encontrada. Apague a busca para ver todas.</p>';
+    opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = () => {
+      const o = achados[b.dataset.n];
+      if (o.orcamento_cliente && !confirm(`Esta OS já tem o orçamento ${numeroDe(o.orcamento_cliente)}. Trocar por este?`)) return;
+      d.close(); usar(o);
+    });
+  };
+  busca.oninput = desenhar;
+  desenhar();
+  d.showModal();
 }
 
 // Janela para escolher um item do catálogo ou cadastrar um novo sem sair do pedido
@@ -487,6 +530,28 @@ async function atualizarNasOS(id, p) {
   } catch { return false; }
 }
 
+// Coloca o orçamento na OS; se o cliente já tinha aprovado, a OS avança
+function ligarNaOS(os, p) {
+  os.orcamento_cliente = copiaParaCliente(p);
+  if (os.valor_orcamento === '') os.valor_orcamento = p.total;
+  if (p.aprovado_pelo_cliente && !os.data_orcamento_aprovado) {
+    AO_AVANCAR[1].concat(AO_AVANCAR[2]).forEach(c => os[c] ||= p.aprovado_em);
+    os.aprovado_pelo_cliente = p.aprovado_em;
+  }
+}
+// Grava os vínculos escolhidos na tela do pedido
+async function gravarNasOS(p, ligadas, desligadas) {
+  try {
+    for (const os of await DB.listar()) {
+      if (ligadas.has(os.id)) ligarNaOS(os, p);
+      else if (desligadas.includes(os.id) && os.orcamento_cliente?.pedido_id === p.id) os.orcamento_cliente = null;
+      else continue;
+      await DB.salvar(os);
+    }
+    return true;
+  } catch { return false; }
+}
+
 // Escolhe qual pedido aparece na tela do cliente desta OS
 async function escolherOrcamento(os) {
   const pedidos = [...await ler('pedidos')].sort((a,b) => b.data.localeCompare(a.data) || b.numero - a.numero);
@@ -506,12 +571,7 @@ async function escolherOrcamento(os) {
     opcoes.querySelectorAll('.opcao').forEach(b => b.onclick = async () => {
       const p = achados[b.dataset.n];
       d.close();
-      os.orcamento_cliente = copiaParaCliente(p);
-      if (os.valor_orcamento === '') os.valor_orcamento = p.total;
-      if (p.aprovado_pelo_cliente && !os.data_orcamento_aprovado) { // o cliente aprovou antes de existir a OS
-        AO_AVANCAR[1].concat(AO_AVANCAR[2]).forEach(c => os[c] ||= p.aprovado_em);
-        os.aprovado_pelo_cliente = p.aprovado_em;
-      }
+      ligarNaOS(os, p);
       if (await salvar(os)) detalhe(os.id);
     });
   };
