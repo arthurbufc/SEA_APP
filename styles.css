@@ -134,3 +134,7 @@ header nav:empty{display:none}
 #impressao .assinaturas>div{align-items:flex-end}#impressao .assinaturas>div>div{align-self:stretch;display:flex;flex-direction:column;position:relative}
 #impressao img.assinatura{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);max-width:220px;max-height:64px}
 #impressao .assinaturas>div{margin-top:76px}
+/* Assinatura maior */
+#impressao img.assinatura{height:120px;max-height:120px;width:100%;max-width:340px;object-fit:contain;object-position:bottom}
+#impressao .assinaturas>div{margin-top:128px}
+#impressao img.assinatura{height:100px;max-height:100px;margin-bottom:3px}#impressao .assinaturas>div{margin-top:108px}

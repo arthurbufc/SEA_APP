@@ -131,8 +131,36 @@ async function empresa() {
   return !e.info_padrao || e.info_padrao.includes('20.895.491') ? { ...e, info_padrao: INFO_SEA } : e;
 }
 
+// Corta as sobras transparentes ou brancas em volta do traço, para a assinatura sair grande
+function aparar(img) {
+  const tela = document.createElement('canvas'), ctx = tela.getContext('2d', { willReadFrequently: true });
+  const escala = Math.min(1, 2000 / Math.max(img.width, img.height));
+  tela.width = Math.round(img.width * escala); tela.height = Math.round(img.height * escala);
+  ctx.drawImage(img, 0, 0, tela.width, tela.height);
+  const px = ctx.getImageData(0, 0, tela.width, tela.height).data;
+  let x0 = tela.width, y0 = tela.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < tela.height; y++) for (let x = 0; x < tela.width; x++) {
+    const i = (y * tela.width + x) * 4;
+    if (px[i+3] > 40 && Math.min(px[i], px[i+1], px[i+2]) < 200) {
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < 0) [x0, y0, x1, y1] = [0, 0, tela.width - 1, tela.height - 1];
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, reduz = Math.min(1, 900 / w, 400 / h);
+  const saida = document.createElement('canvas');
+  saida.width = Math.max(1, Math.round(w * reduz)); saida.height = Math.max(1, Math.round(h * reduz));
+  saida.getContext('2d').drawImage(tela, x0, y0, w, h, 0, 0, saida.width, saida.height);
+  return saida.toDataURL('image/png');
+}
+
 async function gerarPDF(p) {
-  const e = await empresa(), c = (await ler('clientes')).find(x => x.id === p.cliente_id) || { nome: p.cliente_nome, telefones: [] };
+  const e = { ...await empresa() };
+  if (e.assinatura?.startsWith('data:image/')) { // vale também para a imagem já enviada
+    const img = new Image();
+    img.src = e.assinatura;
+    try { await img.decode(); e.assinatura = aparar(img); } catch {}
+  }
+  const c = (await ler('clientes')).find(x => x.id === p.cliente_id) || { nome: p.cliente_nome, telefones: [] };
   const endereco = [[c.rua, c.numero].filter(Boolean).join(', '), c.complemento, [c.bairro, c.cidade].filter(Boolean).join(', '), c.cep && 'CEP ' + c.cep];
   const lista = l => l.filter(Boolean).map(esc).join('<br>');
   // A tabela repete um espaço no alto e no pé de cada página, já que a folha é impressa sem margem
@@ -390,11 +418,7 @@ async function campoAssinatura() {
   area.querySelector('#ass').onchange = async ev => {
     try {
       const img = await createImageBitmap(ev.target.files[0]);
-      const escala = Math.min(1, 600 / img.width, 300 / img.height);
-      const tela = document.createElement('canvas');
-      tela.width = Math.round(img.width * escala); tela.height = Math.round(img.height * escala);
-      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
-      await guardar(tela.toDataURL('image/png'), 'Assinatura salva.');
+      await guardar(aparar(img), 'Assinatura salva.');
     } catch { avisar('Não foi possível ler essa imagem.'); }
   };
   const remover = area.querySelector('.perigo');
