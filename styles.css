@@ -156,3 +156,4 @@ details.orcamento>summary::after{content:none!important}
 .abas{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}.abas button[aria-pressed=true]{background:var(--azul);color:#fff}
 .abas b{display:block;font-size:.8rem}
 section.cartao{margin:0}
+.reprovado{color:#a11212;font-weight:800}

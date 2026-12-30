@@ -1,8 +1,8 @@
 // Pedidos, orçamentos e serviços (somente administrador)
 const SITUACOES = { pending: 'Pendente', awaitingApproval: 'Aguardando aprovação', sent: 'Enviado', approved: 'Aprovado',
-  inProgress: 'Em andamento', awaitingPayment: 'Aguardando pagamento', completed: 'Concluído', guarantee: 'Em garantia', cancelled: 'Cancelado' };
+  inProgress: 'Em andamento', awaitingPayment: 'Aguardando pagamento', completed: 'Concluído', guarantee: 'Em garantia', cancelled: 'Cancelado', rejected: 'Reprovado' };
 const CORES = { pending: 'amarelo', awaitingApproval: 'amarelo', sent: 'azul', approved: 'azul', inProgress: 'azul',
-  awaitingPayment: 'azul', completed: 'verde', guarantee: 'verde', cancelled: 'vermelho' };
+  awaitingPayment: 'azul', completed: 'verde', guarantee: 'verde', cancelled: 'vermelho', rejected: 'vermelho' };
 const seloPedido = p => `<span class="status cor-${CORES[p.status]}">${SITUACOES[p.status] || ''}</span>`;
 const MEIOS = ['Boleto', 'Transferência bancária', 'Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Cheque'];
 const GRUPOS = { servico: ['servicos', 'Serviços', 'serviço'], material: ['materiais', 'Materiais', 'material'] };
@@ -54,15 +54,25 @@ async function telaComercial() {
   Object.keys(memoria).forEach(k => delete memoria[k]); // ao abrir o menu, busca dados novos
   app.innerHTML = `<h1>Pedidos e orçamentos</h1>
   <div class="acoes"><a class="btn amarelo" href="#/comercial/novo">Criar novo pedido</a></div>
-  <div id="aprovados"></div>
+  <div id="reprovados"></div><div id="aprovados"></div>
   <div class="modulos">${[['pedidos', 'Pedidos', 'Orçamentos e serviços'], ['clientes', 'Clientes', 'Cadastro'],
     ['materiais', 'Materiais', 'Catálogo e estoque'], ['servicos', 'Serviços', 'Catálogo']]
     .map(([h, t, s]) => `<a class="modulo" href="#/comercial/${h}"><b>${t}</b><span>${s}</span></a>`).join('')}</div>
   <div class="acoes"><a class="btn" href="#/comercial/empresa">Dados da empresa</a><a class="btn" href="#/comercial/importar">Importar do Agenda Boa</a></div>`;
+  const nao = await reprovadosPeloCliente().catch(() => []);
+  if (nao.length && $('#reprovados')) $('#reprovados').innerHTML = `<h2>Reprovados pelo cliente (${nao.length})</h2><div class="lista">${nao.map(p =>
+    `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}"><b>${numeroDe(p)}</b> ${esc(p.cliente_nome)}<br><span class="reprovado">Reprovado em ${dataBR(p.reprovado_em)}</span> · <b>${brl(p.total)}</b></a>`).join('')}</div>
+    <p>Saem daqui depois que você abrir o pedido.</p>`;
   const lista = await aprovadosPeloCliente().catch(() => []);
   if (lista.length && $('#aprovados')) $('#aprovados').innerHTML = `<h2>Aprovados pelo cliente (${lista.length})</h2><div class="lista">${lista.map(p =>
     `<a class="cartao" href="#/comercial/pedido/${encodeURIComponent(p.id)}"><b>${numeroDe(p)}</b> ${esc(p.cliente_nome)}<br>Aprovado em ${dataBR(p.aprovado_em)} · <b>${brl(p.total)}</b></a>`).join('')}</div>
     <p>Saem daqui quando você mudar a situação do pedido.</p>`;
+}
+
+// Reprovações que você ainda não abriu
+async function reprovadosPeloCliente() {
+  return ok(await sb.from('pedidos').select('dados').eq('dados->>status', 'rejected').eq('dados->>reprovado_pelo_cliente', 'true'))
+    .map(r => r.dados).filter(p => !p.reprovado_visto).sort((a,b) => String(b.reprovado_em).localeCompare(String(a.reprovado_em)));
 }
 
 // Aprovados pelo cliente que você ainda não encaminhou
@@ -122,10 +132,15 @@ async function verPedido(id) {
   await atualizarPedido(id);
   const p = (await ler('pedidos')).find(x => x.id === id);
   if (!p) return location.hash = '#/comercial/pedidos';
+  if (p.reprovado_pelo_cliente && !p.reprovado_visto) { // abrir o pedido tira o aviso de reprovação
+    p.reprovado_visto = true;
+    gravar('pedidos', p).catch(() => {});
+  }
   const rota = encodeURIComponent(p.id);
   app.innerHTML = `${voltar('#/comercial/pedidos', 'Pedidos')}<h1>Pedido ${numeroDe(p)}</h1>
   <p>${diaBR(p.data)}<br><b>${esc(p.cliente_nome) || 'Sem cliente'}</b><br>${esc(p.referencia)}</p>
   ${p.aprovado_pelo_cliente ? `<p class="aprovado">Aprovado pelo cliente em ${dataBR(p.aprovado_em)}, no valor de ${brl(p.aprovado_total)}.${p.aprovado_total !== p.total ? ' <b>Atenção: o total mudou depois da aprovação.</b>' : ''}</p>` : ''}
+  ${p.status === 'rejected' && p.reprovado_pelo_cliente ? `<p class="reprovado">Reprovado pelo cliente em ${dataBR(p.reprovado_em)}.</p>` : ''}
   <label for="st">Situação</label><select id="st" class="cor-${CORES[p.status]}">${Object.entries(SITUACOES).map(([k, r]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${r}</option>`).join('')}</select>
   <div class="acoes"><button class="primario" id="pdf">Gerar PDF</button><a class="btn" href="#/comercial/editar/${rota}">Editar</a><a class="btn" href="#/comercial/copiar/${rota}">Duplicar</a></div>
   ${basicas(p)}${tabelaItens('Serviços', p.servicos)}${tabelaItens('Materiais', p.materiais)}${resumoValores(p)}
@@ -225,7 +240,7 @@ async function montarPedido(id, copia) {
     validade: '10 dias', prazo: '', equipamento: '', observacoes: '', servicos: [], materiais: [], desconto: '', entrega: '', outras: '',
     condicoes: '', meios: ['Boleto', 'Transferência bancária', 'Pix'], garantia: '90 dias', garantia_texto: e.garantia_padrao || '', info: e.info_padrao || '', anotacoes: '' });
   if (!antigo) p.id = novoId();
-  if (copia) Object.assign(p, { aprovado_pelo_cliente: false, aprovado_em: '', aprovado_total: null, id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
+  if (copia) Object.assign(p, { aprovado_pelo_cliente: false, reprovado_pelo_cliente: false, reprovado_em: '', aprovado_em: '', aprovado_total: null, id: novoId(), numero: proximo, ano, data: hojeISO, status: 'awaitingApproval', recebimentos: [], relatorio: '', info: e.info_padrao });
 
   // OS ligadas a este orçamento; só são gravadas ao salvar o pedido
   const antes = antigo && !copia ? ordens.filter(o => o.orcamento_cliente?.pedido_id === p.id).map(o => o.id) : [];
@@ -581,6 +596,7 @@ async function atualizarNasOS(id, p) {
 function ligarNaOS(os, p) {
   os.orcamento_cliente = copiaParaCliente(p);
   if (os.valor_orcamento === '') os.valor_orcamento = p.total;
+  os.reprovado_pelo_cliente = p.status === 'rejected' && p.reprovado_pelo_cliente ? p.reprovado_em : '';
   if (p.aprovado_pelo_cliente && !os.data_orcamento_aprovado) {
     AO_AVANCAR[1].concat(AO_AVANCAR[2]).forEach(c => os[c] ||= p.aprovado_em);
     os.aprovado_pelo_cliente = p.aprovado_em;

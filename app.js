@@ -185,6 +185,7 @@ async function detalhe(id) {
   <p><b>${esc(os.cliente)}</b><br><a href="tel:${esc(os.telefone)}">${esc(os.telefone)}</a><br>${esc(os.tipo)} ${esc(os.modelo)}<br>Série: ${esc(os.serie) || 'não informada'}<br>Condomínio: ${esc(os.local) || 'não informado'}</p>
   <p>Orçamento: <b>${brl(os.valor_orcamento)}</b><br>Valor aprovado: <b>${aprovado(os)}</b><br>Nota fiscal: <b>${esc(os.numero_nota_fiscal) || 'não informada'}</b></p>
   ${os.aprovado_pelo_cliente ? `<p class="aprovado">Orçamento aprovado pelo cliente em ${dataBR(os.aprovado_pelo_cliente)}.</p>` : ''}
+  ${os.reprovado_pelo_cliente && !os.data_orcamento_aprovado ? `<p class="reprovado">Orçamento reprovado pelo cliente em ${dataBR(os.reprovado_pelo_cliente)}.</p>` : ''}
   <h2>Orçamento na tela do cliente</h2>${os.orcamento_cliente ? `${orcamentoCliente(os.orcamento_cliente)}
   <div class="acoes"><a class="btn" href="#/comercial/pedido/${encodeURIComponent(os.orcamento_cliente.pedido_id)}">Abrir pedido</a><button class="perigo" id="desvincular">Tirar da tela do cliente</button></div>`
   : '<p>Nenhum orçamento vinculado.</p><div class="acoes"><button id="vincular">Vincular orçamento</button></div>'}
@@ -347,9 +348,11 @@ function orcamentoCliente(q) {
   ${texto('Condições de pagamento', q.condicoes)}${texto('Meios de pagamento', q.meios.join(', '))}${texto('Garantia', [q.garantia, q.garantia_texto].filter(Boolean).join('\n'))}${texto('Informações adicionais', q.info)}</details>`;
 }
 
-// Aviso na tela inicial quando um cliente aprova um orçamento
+// Aviso na tela inicial quando um cliente aprova ou reprova um orçamento
 async function avisoAprovados() {
-  const n = (await aprovadosPeloCliente().catch(() => [])).length;
+  const [sim, nao] = await Promise.all([aprovadosPeloCliente(), reprovadosPeloCliente()]).catch(() => [[], []]);
   const cartao = app.querySelector('a.modulo[href="#/comercial"]');
-  if (n && cartao) cartao.insertAdjacentHTML('beforeend', `<span class="aprovado">${n} aprovado(s) pelo cliente</span>`);
+  if (!cartao) return;
+  if (sim.length) cartao.insertAdjacentHTML('beforeend', `<span class="aprovado">${sim.length} aprovado(s) pelo cliente</span>`);
+  if (nao.length) cartao.insertAdjacentHTML('beforeend', `<span class="reprovado">${nao.length} reprovado(s) pelo cliente</span>`);
 }

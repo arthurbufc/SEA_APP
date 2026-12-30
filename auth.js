@@ -50,11 +50,13 @@ function abas(orcamentos) {
   app.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { abaCliente = b.dataset.aba; telaCliente(); });
 }
 const SITUACAO_CLIENTE = q => q.status === 'awaitingApproval' || q.status === 'sent' ? 'Aguardando sua aprovação' : SITUACOES[q.status] || '';
-const botaoAprovar = q => q.pode_aprovar ? `<div class="acoes"><button class="primario" data-aprovar="${esc(q.id)}">Aprovar orçamento de ${brl(q.total)}</button></div>`
+const botaoAprovar = q => q.pode_aprovar ? `<div class="acoes"><button class="primario" data-aprovar="${esc(q.id)}">Aprovar orçamento de ${brl(q.total)}</button><button class="perigo" data-reprovar="${esc(q.id)}">Reprovar orçamento</button></div>`
   : q.status === 'awaitingApproval' || q.status === 'sent' ? '<p>Orçamento antigo: fale conosco para atualizar os valores.</p>'
+  : q.status === 'rejected' ? `<p><b>Reprovado${q.reprovado_em ? ' em ' + dataBR(q.reprovado_em) : ''}</b></p>`
   : q.aprovado_em ? `<p><b>Aprovado em ${dataBR(q.aprovado_em)}</b></p>` : '';
 const paraMostrar = q => ({ servicos: [], materiais: [], meios: [], ...q });
 function ligarAprovar(orcamentos) {
+  ligarReprovar(orcamentos);
   app.querySelectorAll('[data-aprovar]').forEach(b => b.onclick = async () => {
     const q = orcamentos.find(x => x.id === b.dataset.aprovar);
     if (!confirm(`Aprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
@@ -62,6 +64,17 @@ function ligarAprovar(orcamentos) {
     const { error } = await sb.rpc('aprovar_orcamento', { p_id: q.id, p_total: q.total });
     if (error) { b.disabled = false; return avisar(error.code === 'P0001' ? error.message : 'Não foi possível aprovar. Confira a internet e tente de novo.'); }
     avisar('Orçamento aprovado. Obrigado!');
+    telaCliente();
+  });
+}
+function ligarReprovar(orcamentos) {
+  app.querySelectorAll('[data-reprovar]').forEach(b => b.onclick = async () => {
+    const q = orcamentos.find(x => x.id === b.dataset.reprovar);
+    if (!confirm(`Reprovar o orçamento ${q.numero}-${q.ano}, no valor de ${brl(q.total)}?`)) return;
+    b.disabled = true;
+    const { error } = await sb.rpc('reprovar_orcamento', { p_id: q.id });
+    if (error) { b.disabled = false; return avisar(error.code === 'P0001' ? error.message : 'Não foi possível reprovar. Confira a internet e tente de novo.'); }
+    avisar('Orçamento reprovado. Se quiser ajustar algo, fale conosco.');
     telaCliente();
   });
 }
